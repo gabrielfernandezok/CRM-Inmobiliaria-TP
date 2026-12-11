@@ -140,6 +140,14 @@ describe('API REST - integración HTTP', () => {
     return { Authorization: `Bearer ${tokenFor(user)}` };
   }
 
+  test('Helmet agrega cabeceras de seguridad', async () => {
+    const response = await request(app).get('/');
+
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(response.headers['content-security-policy']).toBeDefined();
+  });
+
   function createLimitedAuthApp(max = 3) {
     const limitedApp = express();
     limitedApp.use(express.json());

@@ -2,6 +2,7 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const authRoutes = require('./routes/authRoutes');
 const contactoRoutes = require('./routes/contactosRoutes');
 const usuariosRoutes = require('./routes/usuariosRoutes');
@@ -11,6 +12,7 @@ const { errorHandler } = require('./middlewares/errorHandler');
 const app = express();
 const frontendOrigin = process.env.FRONTEND_URL || 'http://localhost:5173';
 
+app.use(helmet());
 app.use(
   cors({
     origin: (requestOrigin, callback) => {
