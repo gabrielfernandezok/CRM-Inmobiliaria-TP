@@ -2,6 +2,8 @@
 
 API REST para la gestión de contactos, propiedades y operaciones de una inmobiliaria. Está construida con Node.js, Express, Prisma y MySQL, e incluye autenticación JWT y validación de requests con Zod.
 
+Las respuestas de la API incluyen cabeceras HTTP de seguridad mediante Helmet.
+
 ## Requisitos
 
 - Node.js y npm
