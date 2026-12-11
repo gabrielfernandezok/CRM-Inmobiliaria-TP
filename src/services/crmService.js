@@ -3,6 +3,22 @@ const { hasAnyProfile } = require('../middlewares/auth');
 
 const ADMIN_PROFILES = ['Administrador', 'Corredor/Gerente'];
 const ALL_PROFILES = [...ADMIN_PROFILES, 'Agente'];
+const OPERATION_STAGE_TRANSITIONS = {
+  VENTA: {
+    nueva: ['en gestion', 'caida'],
+    'en gestion': ['en negociacion', 'caida'],
+    'en negociacion': ['cerrada', 'caida'],
+    cerrada: [],
+    caida: [],
+  },
+  ALQUILER: {
+    nueva: ['en gestion', 'caida'],
+    'en gestion': ['en negociacion', 'caida'],
+    'en negociacion': ['cerrada', 'caida'],
+    cerrada: [],
+    caida: [],
+  },
+};
 
 function errorWithStatus(statusCode, message) {
   const error = new Error(message);
@@ -344,12 +360,39 @@ function isDropStage(description) {
   return /baja|caid|cancel|desist|perdid|no concret|fracas|fallid/i.test(normalized);
 }
 
+function normalizeStageName(description) {
+  const normalized = description.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  return isDropStage(description) ? 'caida' : normalized;
+}
+
+function isAllowedStageTransition(tipoOperacion, currentDescription, nextDescription) {
+  const transitions = OPERATION_STAGE_TRANSITIONS[tipoOperacion];
+  if (!transitions) return false;
+
+  const currentStage = normalizeStageName(currentDescription);
+  const nextStage = normalizeStageName(nextDescription);
+  return currentStage === nextStage || Boolean(transitions[currentStage]?.includes(nextStage));
+}
+
 async function cambiarEtapaOperacion({ user, id, data }) {
   const operation = await getOperation(user, id);
+  const currentStage = await prisma.etapaOperacion.findUnique({
+    where: { id: operation.idEtapa },
+  });
+  if (!currentStage) {
+    throw errorWithStatus(409, 'No se pudo determinar la etapa actual de la operación');
+  }
+
   const etapa = await prisma.etapaOperacion.findUnique({ where: { id: data.idEtapa } });
   if (!etapa) throw errorWithStatus(400, 'La etapa indicada no existe');
   if (etapa.tipoOperacion !== 'AMBAS' && etapa.tipoOperacion !== operation.tipoOperacion) {
     throw errorWithStatus(400, 'La etapa no corresponde al tipo de operación');
+  }
+  if (!isAllowedStageTransition(operation.tipoOperacion, currentStage.descripcion, etapa.descripcion)) {
+    throw errorWithStatus(
+      409,
+      `No se permite pasar de "${currentStage.descripcion}" a "${etapa.descripcion}" para una operación de ${operation.tipoOperacion}`
+    );
   }
   if (isDropStage(etapa.descripcion) && !data.idMotivoBaja) {
     throw errorWithStatus(400, 'Debe indicar el motivo de baja');

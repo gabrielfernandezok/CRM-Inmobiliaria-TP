@@ -32,6 +32,13 @@ const mockPrisma = {
   propiedad: {
     findFirst: jest.fn(),
   },
+  operacion: {
+    findFirst: jest.fn(),
+    update: jest.fn(),
+  },
+  etapaOperacion: {
+    findUnique: jest.fn(),
+  },
   visita: {
     findMany: jest.fn(),
   },
@@ -223,6 +230,28 @@ describe('API REST - integración HTTP', () => {
       .set('Origin', 'http://sitio-malicioso.com');
 
     expect(response.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  test('PATCH /operaciones/:id/etapa responde 409 ante una transición no permitida', async () => {
+    mockPrisma.operacion.findFirst.mockResolvedValue({
+      id: 5,
+      idUsuario: agent.id,
+      idEtapa: 1,
+      tipoOperacion: 'VENTA',
+    });
+    mockPrisma.etapaOperacion.findUnique.mockImplementation(({ where }) => ({
+      1: { id: 1, descripcion: 'Nueva', tipoOperacion: 'AMBAS' },
+      4: { id: 4, descripcion: 'Cerrada', tipoOperacion: 'AMBAS' },
+    }[where.id] || null));
+
+    const response = await request(app)
+      .patch('/operaciones/5/etapa')
+      .set(as(agent))
+      .send({ idEtapa: 4 });
+
+    expect(response.status).toBe(409);
+    expect(response.body.message).toContain('No se permite pasar de "Nueva" a "Cerrada"');
+    expect(mockPrisma.operacion.update).not.toHaveBeenCalled();
   });
 
   test('CORS responde al preflight con métodos y headers permitidos', async () => {
