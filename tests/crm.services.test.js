@@ -67,16 +67,19 @@ function resetPrisma() {
   prismaMock.operacion.findFirst.mockResolvedValue({
     id: 30,
     idUsuario: agent.id,
+    idEtapa: 2,
     tipoOperacion: 'ALQUILER',
   });
   prismaMock.caracteristica.findMany.mockImplementation(({ where }) =>
     (where.id.in || []).map((id) => ({ id }))
   );
-  prismaMock.etapaOperacion.findUnique.mockResolvedValue({
-    id: 3,
-    descripcion: 'En seguimiento',
-    tipoOperacion: 'AMBAS',
-  });
+  prismaMock.etapaOperacion.findUnique.mockImplementation(({ where }) => ({
+    1: { id: 1, descripcion: 'Nueva', tipoOperacion: 'AMBAS' },
+    2: { id: 2, descripcion: 'En gestión', tipoOperacion: 'AMBAS' },
+    3: { id: 3, descripcion: 'En negociación', tipoOperacion: 'AMBAS' },
+    4: { id: 4, descripcion: 'Cerrada', tipoOperacion: 'AMBAS' },
+    5: { id: 5, descripcion: 'Caída', tipoOperacion: 'AMBAS' },
+  }[where.id] || null));
   prismaMock.motivoBaja.findUnique.mockResolvedValue({ id: 2 });
   prismaMock.contratoAlquiler.findFirst.mockResolvedValue(null);
   prismaMock.$transaction.mockImplementation((callback) => callback(prismaMock));
@@ -439,18 +442,17 @@ describe('servicios CRM', () => {
     });
     expect(prismaMock.operacion.update).toHaveBeenCalled();
 
-    prismaMock.etapaOperacion.findUnique.mockResolvedValue({
-      id: 4,
-      descripcion: 'Caída de operación',
-      tipoOperacion: 'ALQUILER',
-    });
+    prismaMock.etapaOperacion.findUnique.mockImplementation(({ where }) => ({
+      2: { id: 2, descripcion: 'En gestión', tipoOperacion: 'AMBAS' },
+      5: { id: 5, descripcion: 'Caída de operación', tipoOperacion: 'AMBAS' },
+    }[where.id] || null));
     await expect(
-      service.cambiarEtapaOperacion({ user: agent, id: 30, data: { idEtapa: 4 } })
+      service.cambiarEtapaOperacion({ user: agent, id: 30, data: { idEtapa: 5 } })
     ).rejects.toMatchObject({ statusCode: 400 });
     await service.cambiarEtapaOperacion({
       user: agent,
       id: 30,
-      data: { idEtapa: 4, idMotivoBaja: 2 },
+      data: { idEtapa: 5, idMotivoBaja: 2 },
     });
     expect(prismaMock.operacion.update).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -458,6 +460,23 @@ describe('servicios CRM', () => {
       })
     );
   });
+
+  test.each(['VENTA', 'ALQUILER'])(
+    'rechaza con 409 el salto de Nueva a Cerrada para una operación de %s',
+    async (tipoOperacion) => {
+      prismaMock.operacion.findFirst.mockResolvedValue({
+        id: 30,
+        idUsuario: agent.id,
+        idEtapa: 1,
+        tipoOperacion,
+      });
+
+      await expect(
+        service.cambiarEtapaOperacion({ user: agent, id: 30, data: { idEtapa: 4 } })
+      ).rejects.toMatchObject({ statusCode: 409 });
+      expect(prismaMock.operacion.update).not.toHaveBeenCalled();
+    }
+  );
 
   test('un agente no puede cambiar la etapa ni crear ofertas o contratos en operación ajena', async () => {
     prismaMock.operacion.findFirst.mockResolvedValue(null);
