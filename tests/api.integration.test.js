@@ -140,6 +140,16 @@ describe('API REST - integración HTTP', () => {
     return { Authorization: `Bearer ${tokenFor(user)}` };
   }
 
+  test('Swagger publica la especificación y la interfaz interactiva', async () => {
+    const specification = await request(app).get('/api-docs.json').expect(200);
+    expect(specification.body.openapi).toBe('3.0.3');
+    expect(specification.body.paths['/auth/login'].post).toBeDefined();
+    expect(specification.body.paths['/propiedades'].post.security).toEqual([{ bearerAuth: [] }]);
+
+    const documentation = await request(app).get('/api-docs/').expect(200);
+    expect(documentation.text).toContain('Swagger UI');
+  });
+
   test('Helmet agrega cabeceras de seguridad', async () => {
     const response = await request(app).get('/');
 

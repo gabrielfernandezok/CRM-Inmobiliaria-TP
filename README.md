@@ -94,6 +94,10 @@ Inicia sesión con `POST /auth/login` y envía el token JWT en las rutas protegi
 Authorization: Bearer <token>
 ```
 
+## Swagger
+
+La documentación interactiva de la API está disponible en `http://localhost:3000/api-docs`. La especificación OpenAPI en JSON se puede consultar en `http://localhost:3000/api-docs.json`.
+
 ## Endpoints
 
 Los endpoints protegidos requieren autenticación, salvo `POST /auth/registro` y `POST /auth/login`.

@@ -3,6 +3,8 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const swaggerUi = require('swagger-ui-express');
+const openapi = require('./config/openapi');
 const authRoutes = require('./routes/authRoutes');
 const contactoRoutes = require('./routes/contactosRoutes');
 const usuariosRoutes = require('./routes/usuariosRoutes');
@@ -24,6 +26,8 @@ app.use(
   })
 );
 app.use(express.json());
+app.get('/api-docs.json', (req, res) => res.json(openapi));
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openapi));
 app.use('/auth', authRoutes);
 app.use('/contactos', contactoRoutes);
 app.use('/', crmRoutes);
