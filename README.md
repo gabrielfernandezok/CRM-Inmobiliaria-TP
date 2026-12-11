@@ -16,7 +16,7 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Edita `.env` con la URL de tu base MySQL, un `JWT_SECRET` largo y único, y los datos `ADMIN_*` que se usarán para crear la cuenta inicial. No compartas ni subas `.env`.
+Edita `.env` con la URL de tu base MySQL, un `JWT_SECRET` aleatorio y único de al menos 32 caracteres, y los datos `ADMIN_*` que se usarán para crear la cuenta inicial. El servidor no inicia si el secreto falta o es demasiado corto. Puedes generar uno con `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. No compartas ni subas `.env`.
 
 Genera el cliente Prisma y sincroniza el esquema:
 

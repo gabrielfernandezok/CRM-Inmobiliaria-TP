@@ -187,7 +187,7 @@ function parseId(req, res, key = 'id') {
 function parseQuery(schema, req, res) {
   const result = schema.safeParse(req.query);
   if (!result.success) {
-    res.status(400).json({ message: 'Datos inválidos', errors: result.error.errors });
+    res.status(400).json({ message: 'Datos inválidos', errors: result.error.issues });
     return null;
   }
   return result.data;

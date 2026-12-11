@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const prisma = require('../config/prisma');
+const { getJwtSecret } = require('../config/jwtSecret');
 
 function hasAnyProfile(perfiles, allowedProfiles) {
   const set = new Set((perfiles || []).map((perfil) => perfil.toLowerCase()));
@@ -15,7 +16,7 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ message: 'Token no proporcionado' });
     }
 
-    const payload = jwt.verify(token, process.env.JWT_SECRET || 'dev-secret');
+    const payload = jwt.verify(token, getJwtSecret());
 
     const user = await prisma.usuario.findUnique({
       where: { id: Number(payload.sub) },

@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const prisma = require('../config/prisma');
+const { getJwtSecret } = require('../config/jwtSecret');
 
 function sanitizeUser(usuario) {
   const { contrasena, ...safeUser } = usuario;
@@ -157,7 +158,7 @@ async function loginUser({ nombreUsuario, mail, contrasena }) {
       sub: user.id,
       perfiles,
     },
-    process.env.JWT_SECRET || 'dev-secret',
+    getJwtSecret(),
     { expiresIn: '8h' }
   );
 
