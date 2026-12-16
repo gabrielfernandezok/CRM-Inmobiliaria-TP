@@ -31,6 +31,7 @@ router.post('/visitas', authenticated, requireProfiles(...records), validate(con
 
 router.post('/operaciones', authenticated, requireProfiles(...records), validate(controller.operacionSchema), controller.crearOperacion);
 router.get('/operaciones', authenticated, requireProfiles(...records), controller.listarOperaciones);
+router.get('/operaciones/:id', authenticated, requireProfiles(...records), controller.obtenerOperacion);
 router.patch(
   '/operaciones/:id/etapa',
   authenticated,

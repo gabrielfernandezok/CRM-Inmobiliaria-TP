@@ -80,6 +80,13 @@ function resetPrisma() {
     4: { id: 4, descripcion: 'Cerrada', tipoOperacion: 'AMBAS' },
     5: { id: 5, descripcion: 'Caída', tipoOperacion: 'AMBAS' },
   }[where.id] || null));
+  prismaMock.etapaOperacion.findMany.mockResolvedValue([
+    { id: 1, descripcion: 'Nueva', orden: 1, tipoOperacion: 'AMBAS' },
+    { id: 2, descripcion: 'En gestión', orden: 2, tipoOperacion: 'AMBAS' },
+    { id: 3, descripcion: 'En negociación', orden: 3, tipoOperacion: 'AMBAS' },
+    { id: 4, descripcion: 'Cerrada', orden: 4, tipoOperacion: 'AMBAS' },
+    { id: 5, descripcion: 'Caída', orden: 5, tipoOperacion: 'AMBAS' },
+  ]);
   prismaMock.motivoBaja.findUnique.mockResolvedValue({ id: 2 });
   prismaMock.contratoAlquiler.findFirst.mockResolvedValue(null);
   prismaMock.$transaction.mockImplementation((callback) => callback(prismaMock));
@@ -423,11 +430,20 @@ describe('servicios CRM', () => {
   });
 
   test('lista operaciones y cambia etapa, exigiendo motivo para baja', async () => {
-    prismaMock.operacion.findMany.mockResolvedValue([{ id: 30 }]);
-    await service.listarOperaciones({
+    prismaMock.operacion.findMany.mockResolvedValue([{
+      id: 30,
+      idEtapa: 2,
+      tipoOperacion: 'ALQUILER',
+    }]);
+    const operations = await service.listarOperaciones({
       user: agent,
       query: { tipoOperacion: 'ALQUILER', idEtapa: 3 },
     });
+    expect(operations[0].etapasPermitidas).toEqual([
+      { id: 1, descripcion: 'Nueva' },
+      { id: 3, descripcion: 'En negociación' },
+      { id: 5, descripcion: 'Caída' },
+    ]);
     expect(prismaMock.operacion.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { idUsuario: agent.id, tipoOperacion: 'ALQUILER', idEtapa: 3 },

@@ -24,7 +24,7 @@ function operation(tag, summary, options = {}) {
     responses['404'] = response('No se encontró el recurso solicitado.');
   }
   if (options.conflict) {
-    responses['409'] = response('La tarea no se encuentra en un estado que permita esta operación.');
+    responses['409'] = response('La solicitud entra en conflicto con el estado actual del recurso.');
   }
 
   const result = {
@@ -258,11 +258,19 @@ const openapi = {
         body: 'OperacionRequest',
       }),
     },
+    '/operaciones/{id}': {
+      get: operation('CRM', 'Obtener una operación', {
+        parameters: [idParameter],
+        notFound: true,
+        conflict: true,
+      }),
+    },
     '/operaciones/{id}/etapa': {
       patch: operation('CRM', 'Cambiar la etapa de una operación', {
         parameters: [idParameter],
         body: 'CambiarEtapaRequest',
         notFound: true,
+        conflict: true,
       }),
     },
     '/operaciones/{id}/ofertas': {

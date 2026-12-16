@@ -294,6 +294,10 @@ const listarOperaciones = endpoint((req, res) => {
   const query = parseQuery(listOperationsSchema, req, res);
   return query && service.listarOperaciones({ user: req.user, query });
 });
+const obtenerOperacion = endpoint((req, res) => {
+  const id = parseId(req, res);
+  return id === null ? undefined : service.obtenerOperacion({ user: req.user, id });
+});
 const cambiarEtapaOperacion = endpoint((req, res) => {
   const id = parseId(req, res);
   return id === null ? undefined : service.cambiarEtapaOperacion({ user: req.user, id, data: req.body });
@@ -363,6 +367,7 @@ module.exports = {
   crearVisita,
   crearOperacion,
   listarOperaciones,
+  obtenerOperacion,
   cambiarEtapaOperacion,
   crearOferta,
   crearContrato,

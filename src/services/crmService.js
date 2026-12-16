@@ -3,22 +3,6 @@ const { hasAnyProfile } = require('../middlewares/auth');
 
 const ADMIN_PROFILES = ['Administrador', 'Corredor/Gerente'];
 const ALL_PROFILES = [...ADMIN_PROFILES, 'Agente'];
-const OPERATION_STAGE_TRANSITIONS = {
-  VENTA: {
-    nueva: ['en gestion', 'caida'],
-    'en gestion': ['en negociacion', 'caida'],
-    'en negociacion': ['cerrada', 'caida'],
-    cerrada: [],
-    caida: [],
-  },
-  ALQUILER: {
-    nueva: ['en gestion', 'caida'],
-    'en gestion': ['en negociacion', 'caida'],
-    'en negociacion': ['cerrada', 'caida'],
-    cerrada: [],
-    caida: [],
-  },
-};
 const TAREA_INCLUDE = {
   contacto: {
     select: {
@@ -79,9 +63,10 @@ async function getProperty(user, id) {
   return property;
 }
 
-async function getOperation(user, id) {
+async function getOperation(user, id, options = {}) {
   const operation = await prisma.operacion.findFirst({
     where: { id, ...ownedWhere(user) },
+    ...options,
   });
   if (!operation) throw errorWithStatus(404, 'Recurso no encontrado');
   return operation;
@@ -489,15 +474,80 @@ function dateFields(data, fields) {
 }
 
 async function listarOperaciones({ user, query }) {
-  return prisma.operacion.findMany({
-    where: {
-      ...ownedWhere(user),
-      ...(query.tipoOperacion ? { tipoOperacion: query.tipoOperacion } : {}),
-      ...(query.idEtapa ? { idEtapa: query.idEtapa } : {}),
-    },
-    include: { propiedad: true, etapa: true, motivoBaja: true, cliente: true },
-    orderBy: { fechaAlta: 'desc' },
+  const [operations, stages] = await Promise.all([
+    prisma.operacion.findMany({
+      where: {
+        ...ownedWhere(user),
+        ...(query.tipoOperacion ? { tipoOperacion: query.tipoOperacion } : {}),
+        ...(query.idEtapa ? { idEtapa: query.idEtapa } : {}),
+      },
+      include: { propiedad: true, etapa: true, motivoBaja: true, cliente: true },
+      orderBy: { fechaAlta: 'desc' },
+    }),
+    listOperationStages(),
+  ]);
+  return operations.map((operation) => presentOperation(operation, stages));
+}
+
+async function obtenerOperacion({ user, id }) {
+  const [operation, stages] = await Promise.all([
+    getOperation(user, id, {
+      include: { propiedad: true, etapa: true, motivoBaja: true, cliente: true },
+    }),
+    listOperationStages(),
+  ]);
+  return presentOperation(operation, stages);
+}
+
+async function listOperationStages() {
+  return prisma.etapaOperacion.findMany({
+    orderBy: [{ orden: 'asc' }, { id: 'asc' }],
   });
+}
+
+function applicableOperationStages(tipoOperacion, stages) {
+  const applicableStages = stages
+    .filter((stage) => stage.tipoOperacion === 'AMBAS' || stage.tipoOperacion === tipoOperacion)
+    .sort((first, second) => first.orden - second.orden || first.id - second.id);
+
+  for (let index = 1; index < applicableStages.length; index += 1) {
+    if (applicableStages[index - 1].orden === applicableStages[index].orden) {
+      throw errorWithStatus(
+        409,
+        `No se puede determinar la transición: hay varias etapas con orden ${applicableStages[index].orden} para ${tipoOperacion}`
+      );
+    }
+  }
+  return applicableStages;
+}
+
+function permittedOperationStages(operation, stages) {
+  const applicableStages = applicableOperationStages(operation.tipoOperacion, stages);
+  const currentStageIndex = applicableStages.findIndex((stage) => stage.id === operation.idEtapa);
+  if (currentStageIndex === -1) return [];
+
+  const currentStage = applicableStages[currentStageIndex];
+  if (isDropStage(currentStage.descripcion)) return [];
+
+  const openStages = applicableStages.filter((stage) => !isDropStage(stage.descripcion));
+  const openStageIndex = openStages.findIndex((stage) => stage.id === currentStage.id);
+  if (openStageIndex === -1 || openStageIndex === openStages.length - 1) return [];
+
+  const destinations = [];
+  if (openStageIndex > 0) destinations.push(openStages[openStageIndex - 1]);
+  if (openStageIndex < openStages.length - 1) destinations.push(openStages[openStageIndex + 1]);
+  destinations.push(...applicableStages.filter((stage) => isDropStage(stage.descripcion)));
+  return [...new Map(destinations.map((stage) => [stage.id, stage])).values()];
+}
+
+function presentOperation(operation, stages) {
+  return {
+    ...operation,
+    etapasPermitidas: permittedOperationStages(operation, stages).map(({ id, descripcion }) => ({
+      id,
+      descripcion,
+    })),
+  };
 }
 
 function isDropStage(description) {
@@ -505,38 +555,22 @@ function isDropStage(description) {
   return /baja|caid|cancel|desist|perdid|no concret|fracas|fallid/i.test(normalized);
 }
 
-function normalizeStageName(description) {
-  const normalized = description.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-  return isDropStage(description) ? 'caida' : normalized;
-}
-
-function isAllowedStageTransition(tipoOperacion, currentDescription, nextDescription) {
-  const transitions = OPERATION_STAGE_TRANSITIONS[tipoOperacion];
-  if (!transitions) return false;
-
-  const currentStage = normalizeStageName(currentDescription);
-  const nextStage = normalizeStageName(nextDescription);
-  return currentStage === nextStage || Boolean(transitions[currentStage]?.includes(nextStage));
-}
-
 async function cambiarEtapaOperacion({ user, id, data }) {
   const operation = await getOperation(user, id);
-  const currentStage = await prisma.etapaOperacion.findUnique({
-    where: { id: operation.idEtapa },
-  });
+  const stages = await listOperationStages();
+  const currentStage = stages.find((stage) => stage.id === operation.idEtapa);
   if (!currentStage) {
     throw errorWithStatus(409, 'No se pudo determinar la etapa actual de la operación');
   }
 
-  const etapa = await prisma.etapaOperacion.findUnique({ where: { id: data.idEtapa } });
+  const etapa = stages.find((stage) => stage.id === data.idEtapa);
   if (!etapa) throw errorWithStatus(400, 'La etapa indicada no existe');
-  if (etapa.tipoOperacion !== 'AMBAS' && etapa.tipoOperacion !== operation.tipoOperacion) {
-    throw errorWithStatus(400, 'La etapa no corresponde al tipo de operación');
-  }
-  if (!isAllowedStageTransition(operation.tipoOperacion, currentStage.descripcion, etapa.descripcion)) {
+  const allowedStages = permittedOperationStages(operation, stages);
+  if (!allowedStages.some((stage) => stage.id === etapa.id)) {
+    const allowedDescriptions = allowedStages.map((stage) => stage.descripcion);
     throw errorWithStatus(
       409,
-      `No se permite pasar de "${currentStage.descripcion}" a "${etapa.descripcion}" para una operación de ${operation.tipoOperacion}`
+      `No se permite cambiar de la etapa "${currentStage.descripcion}" a "${etapa.descripcion}". Etapas permitidas: ${allowedDescriptions.length ? allowedDescriptions.join(', ') : 'ninguna'}`
     );
   }
   if (isDropStage(etapa.descripcion) && !data.idMotivoBaja) {
@@ -812,6 +846,7 @@ module.exports = {
   listarVisitasPropiedad,
   crearOperacion,
   listarOperaciones,
+  obtenerOperacion,
   cambiarEtapaOperacion,
   crearOferta,
   crearContrato,

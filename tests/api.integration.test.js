@@ -46,6 +46,9 @@ const mockPrisma = {
     findMany: jest.fn(),
     update: jest.fn(),
   },
+  motivoBaja: {
+    findUnique: jest.fn(),
+  },
   etapaOperacion: {
     findUnique: jest.fn(),
     findMany: jest.fn(),
@@ -85,6 +88,14 @@ const { errorHandler } = require('../src/middlewares/errorHandler');
 
 const testPassword = 'ClaveSegura123';
 const testSecret = 'test-secret-for-integration-tests';
+const operationStages = [
+  { id: 1, descripcion: 'Nueva', orden: 1, tipoOperacion: 'AMBAS' },
+  { id: 2, descripcion: 'En gestión', orden: 2, tipoOperacion: 'AMBAS' },
+  { id: 3, descripcion: 'En negociación', orden: 3, tipoOperacion: 'AMBAS' },
+  { id: 4, descripcion: 'Cerrada', orden: 4, tipoOperacion: 'AMBAS' },
+  { id: 5, descripcion: 'Caída', orden: 5, tipoOperacion: 'AMBAS' },
+  { id: 6, descripcion: 'Alquiler especial', orden: 6, tipoOperacion: 'ALQUILER' },
+];
 
 function makeUser(id, nombreUsuario, perfil, contrasena) {
   return {
@@ -174,6 +185,7 @@ describe('API REST - integración HTTP', () => {
     mockPrisma.operacion.findFirst.mockResolvedValue(null);
     mockPrisma.operacion.findMany.mockResolvedValue([]);
     mockPrisma.etapaOperacion.findMany.mockResolvedValue([]);
+    mockPrisma.motivoBaja.findUnique.mockResolvedValue(null);
     mockPrisma.visita.findMany.mockResolvedValue([]);
     mockPrisma.contratoAlquiler.findMany.mockResolvedValue([]);
     mockPrisma.tarea.findMany.mockResolvedValue([]);
@@ -188,6 +200,16 @@ describe('API REST - integración HTTP', () => {
     return { Authorization: `Bearer ${tokenFor(user)}` };
   }
 
+  function configureOperationStage(idEtapa, tipoOperacion = 'VENTA') {
+    mockPrisma.operacion.findFirst.mockResolvedValue({
+      id: 5,
+      idUsuario: agent.id,
+      idEtapa,
+      tipoOperacion,
+    });
+    mockPrisma.etapaOperacion.findMany.mockResolvedValue(operationStages);
+  }
+
   test('Swagger publica la especificación y la interfaz interactiva', async () => {
     const specification = await request(app).get('/api-docs.json').expect(200);
     expect(specification.body.openapi).toBe('3.0.3');
@@ -195,6 +217,8 @@ describe('API REST - integración HTTP', () => {
     expect(specification.body.paths['/propiedades'].post.security).toEqual([{ bearerAuth: [] }]);
     expect(specification.body.paths['/tareas'].post.security).toEqual([{ bearerAuth: [] }]);
     expect(specification.body.paths['/tareas/{id}/completar'].patch.responses['409']).toBeDefined();
+    expect(specification.body.paths['/operaciones/{id}/etapa'].patch.responses['409']).toBeDefined();
+    expect(specification.body.paths['/operaciones/{id}'].get).toBeDefined();
 
     const documentation = await request(app).get('/api-docs/').expect(200);
     expect(documentation.text).toContain('Swagger UI');
@@ -275,25 +299,134 @@ describe('API REST - integración HTTP', () => {
     expect(response.headers['access-control-allow-origin']).toBeUndefined();
   });
 
-  test('PATCH /operaciones/:id/etapa responde 409 ante una transición no permitida', async () => {
-    mockPrisma.operacion.findFirst.mockResolvedValue({
+  test('GET /operaciones y GET /operaciones/:id incluyen las etapas permitidas', async () => {
+    configureOperationStage(2);
+    const operation = {
       id: 5,
       idUsuario: agent.id,
-      idEtapa: 1,
+      idEtapa: 2,
       tipoOperacion: 'VENTA',
-    });
-    mockPrisma.etapaOperacion.findUnique.mockImplementation(({ where }) => ({
-      1: { id: 1, descripcion: 'Nueva', tipoOperacion: 'AMBAS' },
-      4: { id: 4, descripcion: 'Cerrada', tipoOperacion: 'AMBAS' },
-    }[where.id] || null));
+      etapa: operationStages[1],
+    };
+    mockPrisma.operacion.findMany.mockResolvedValue([operation]);
+
+    const listResponse = await request(app).get('/operaciones').set(as(agent));
+    expect(listResponse.status).toBe(200);
+    expect(listResponse.body[0].etapasPermitidas).toEqual([
+      { id: 1, descripcion: 'Nueva' },
+      { id: 3, descripcion: 'En negociación' },
+      { id: 5, descripcion: 'Caída' },
+    ]);
+
+    const detailResponse = await request(app).get('/operaciones/5').set(as(agent));
+    expect(detailResponse.status).toBe(200);
+    expect(detailResponse.body.etapasPermitidas).toEqual(listResponse.body[0].etapasPermitidas);
+  });
+
+  test('PATCH /operaciones/:id/etapa avanza a la etapa siguiente', async () => {
+    configureOperationStage(1);
+    mockPrisma.operacion.update.mockResolvedValue({ id: 5, idEtapa: 2 });
 
     const response = await request(app)
       .patch('/operaciones/5/etapa')
       .set(as(agent))
-      .send({ idEtapa: 4 });
+      .send({ idEtapa: 2 });
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.operacion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ idEtapa: 2 }) })
+    );
+  });
+
+  test('PATCH /operaciones/:id/etapa retrocede una etapa', async () => {
+    configureOperationStage(3);
+    mockPrisma.operacion.update.mockResolvedValue({ id: 5, idEtapa: 2 });
+
+    const response = await request(app)
+      .patch('/operaciones/5/etapa')
+      .set(as(agent))
+      .send({ idEtapa: 2 });
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.operacion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ idEtapa: 2 }) })
+    );
+  });
+
+  test('PATCH /operaciones/:id/etapa responde 409 con las etapas permitidas ante un salto', async () => {
+    configureOperationStage(1);
+
+    const response = await request(app)
+      .patch('/operaciones/5/etapa')
+      .set(as(agent))
+      .send({ idEtapa: 3 });
 
     expect(response.status).toBe(409);
-    expect(response.body.message).toContain('No se permite pasar de "Nueva" a "Cerrada"');
+    expect(response.body.message).toContain('"Nueva"');
+    expect(response.body.message).toContain('"En negociación"');
+    expect(response.body.message).toContain('Nueva');
+    expect(response.body.message).toContain('En gestión');
+    expect(response.body.message).toContain('Caída');
+    expect(mockPrisma.operacion.update).not.toHaveBeenCalled();
+  });
+
+  test('PATCH /operaciones/:id/etapa responde 409 cuando la operación está en su etapa final', async () => {
+    configureOperationStage(4);
+
+    const response = await request(app)
+      .patch('/operaciones/5/etapa')
+      .set(as(agent))
+      .send({ idEtapa: 3 });
+
+    expect(response.status).toBe(409);
+    expect(response.body.message).toContain('"Cerrada"');
+    expect(response.body.message).toContain('Etapas permitidas: ninguna');
+    expect(mockPrisma.operacion.update).not.toHaveBeenCalled();
+  });
+
+  test('PATCH /operaciones/:id/etapa permite la caída desde una etapa abierta con motivo', async () => {
+    configureOperationStage(2);
+    mockPrisma.motivoBaja.findUnique.mockResolvedValue({ id: 9 });
+    mockPrisma.operacion.update.mockResolvedValue({ id: 5, idEtapa: 5, idMotivoBaja: 9 });
+
+    const response = await request(app)
+      .patch('/operaciones/5/etapa')
+      .set(as(agent))
+      .send({ idEtapa: 5, idMotivoBaja: 9 });
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.operacion.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ idEtapa: 5, idMotivoBaja: 9 }),
+      })
+    );
+  });
+
+  test('PATCH /operaciones/:id/etapa responde 409 para una etapa de otro tipo', async () => {
+    configureOperationStage(2, 'VENTA');
+
+    const response = await request(app)
+      .patch('/operaciones/5/etapa')
+      .set(as(agent))
+      .send({ idEtapa: 6 });
+
+    expect(response.status).toBe(409);
+    expect(response.body.message).toContain('"En gestión"');
+    expect(response.body.message).toContain('"Alquiler especial"');
+    expect(response.body.message).toContain('Etapas permitidas: Nueva, En negociación, Caída');
+    expect(mockPrisma.operacion.update).not.toHaveBeenCalled();
+  });
+
+  test('PATCH /operaciones/:id/etapa devuelve 404 si un Agente intenta cambiar una operación ajena', async () => {
+    mockPrisma.operacion.findFirst.mockResolvedValue(null);
+
+    const response = await request(app)
+      .patch('/operaciones/99/etapa')
+      .set(as(agent))
+      .send({ idEtapa: 2 });
+
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe('Recurso no encontrado');
     expect(mockPrisma.operacion.update).not.toHaveBeenCalled();
   });
 

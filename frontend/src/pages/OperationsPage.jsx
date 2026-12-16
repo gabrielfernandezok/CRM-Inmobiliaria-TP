@@ -95,7 +95,7 @@ function OperationActions({
   onChanged,
 }) {
   const [stageForm, setStageForm] = useState({
-    idEtapa: String(operation.idEtapa || operation.etapa?.id || ''),
+    idEtapa: '',
     idMotivoBaja: '',
     fechaCierre: '',
   });
@@ -115,7 +115,7 @@ function OperationActions({
   useEffect(() => {
     setStageForm((current) => ({
       ...current,
-      idEtapa: String(operation.idEtapa || operation.etapa?.id || ''),
+      idEtapa: '',
       idMotivoBaja: '',
     }));
   }, [operation.idEtapa, operation.etapa?.id]);
@@ -209,7 +209,7 @@ function OperationActions({
       {error && <ApiErrorMessage error={error} />}
       {success && <div className="notice notice-success" role="status">{success}</div>}
       <div className="contact-actions">
-        {canEdit && (
+        {canEdit && operation.etapasPermitidas?.length > 0 && (
           <button
             className="button button-secondary"
             type="button"
@@ -238,15 +238,15 @@ function OperationActions({
         )}
       </div>
 
-      {activeAction === 'stage' && canEdit && (
+      {activeAction === 'stage' && canEdit && operation.etapasPermitidas?.length > 0 && (
         <form className="form-grid action-form" onSubmit={submitStage}>
           <label className="col-12 col-md-6 col-lg-4 field">
             <span>Nueva etapa</span>
             <select name="idEtapa" required value={stageForm.idEtapa} onChange={updateStage}>
               <option value="">Seleccionar</option>
-              {stages
-                .filter((stage) => stage.tipoOperacion === 'AMBAS' || stage.tipoOperacion === operation.tipoOperacion)
-                .map((stage) => <option key={stage.id} value={stage.id}>{stage.descripcion}</option>)}
+              {operation.etapasPermitidas.map((stage) => (
+                <option key={stage.id} value={stage.id}>{stage.descripcion}</option>
+              ))}
             </select>
           </label>
           {requiresDropReason && (

@@ -12,6 +12,10 @@ export function getOperations(filters = {}) {
   return apiRequest(`/operaciones${queryString ? `?${queryString}` : ''}`);
 }
 
+export function getOperation(id) {
+  return apiRequest(`/operaciones/${encodeURIComponent(id)}`);
+}
+
 export function changeOperationStage(id, stage) {
   return apiRequest(`/operaciones/${encodeURIComponent(id)}/etapa`, {
     method: 'PATCH',

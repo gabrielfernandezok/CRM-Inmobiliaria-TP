@@ -128,20 +128,35 @@ Todos los endpoints `POST`, `PUT` y `PATCH` validan el body con esquemas Zod med
 | 18 | POST | `/visitas` | Registra una visita con una persona física. |
 | 19 | POST | `/operaciones` | Abre una operación de venta o alquiler. |
 | 20 | GET | `/operaciones` | Lista operaciones; los Agentes ven las propias. |
-| 21 | PATCH | `/operaciones/:id/etapa` | Cambia la etapa; la etapa de baja requiere motivo. |
-| 22 | POST | `/operaciones/:id/ofertas` | Registra una oferta para la operación. |
-| 23 | POST | `/operaciones/:id/contratos` | Crea un contrato de alquiler o renovación. |
-| 24 | GET | `/contratos` | Lista contratos; los Agentes ven los de sus operaciones. |
-| 25 | GET | `/menu` | Devuelve menús y programas habilitados según el perfil. |
-| 26 | GET | `/catalogos` | Devuelve etapas, canales, características, roles y motivos de baja. |
-| 27 | GET | `/usuarios` | Lista usuarios; requiere perfil Administrador. |
-| 28 | PUT | `/perfiles/:id/programas` | Define programas y permisos de un perfil; requiere Administrador. |
-| 29 | POST | `/tareas` | Crea una tarea para el usuario autenticado; Administrador y Corredor/Gerente pueden asignar otro responsable. |
-| 30 | GET | `/tareas` | Lista tareas y admite filtros por estado, vencimiento, contacto y operación; el Agente ve las propias, Administrador y Corredor/Gerente pueden ver todas y filtrar por responsable. |
-| 31 | GET | `/tareas/:id` | Obtiene una tarea; el Agente solo puede consultar las propias, Administrador y Corredor/Gerente pueden consultar todas. |
-| 32 | PATCH | `/tareas/:id` | Modifica título, descripción y vencimiento de una tarea pendiente; disponible para su responsable, Administrador y Corredor/Gerente. |
-| 33 | PATCH | `/tareas/:id/completar` | Marca una tarea pendiente como completada; disponible para su responsable, Administrador y Corredor/Gerente. |
-| 34 | DELETE | `/tareas/:id` | Cancela una tarea sin borrar el registro; disponible para su responsable, Administrador y Corredor/Gerente. |
+| 21 | GET | `/operaciones/:id` | Obtiene el detalle de una operación accesible, incluidas sus etapas permitidas. |
+| 22 | PATCH | `/operaciones/:id/etapa` | Cambia la etapa siguiendo las transiciones permitidas; responde `409` si no se permite. |
+| 23 | POST | `/operaciones/:id/ofertas` | Registra una oferta para la operación. |
+| 24 | POST | `/operaciones/:id/contratos` | Crea un contrato de alquiler o renovación. |
+| 25 | GET | `/contratos` | Lista contratos; los Agentes ven los de sus operaciones. |
+| 26 | GET | `/menu` | Devuelve menús y programas habilitados según el perfil. |
+| 27 | GET | `/catalogos` | Devuelve etapas, canales, características, roles y motivos de baja. |
+| 28 | GET | `/usuarios` | Lista usuarios; requiere perfil Administrador. |
+| 29 | PUT | `/perfiles/:id/programas` | Define programas y permisos de un perfil; requiere Administrador. |
+| 30 | POST | `/tareas` | Crea una tarea para el usuario autenticado; Administrador y Corredor/Gerente pueden asignar otro responsable. |
+| 31 | GET | `/tareas` | Lista tareas y admite filtros por estado, vencimiento, contacto y operación; el Agente ve las propias, Administrador y Corredor/Gerente pueden ver todas y filtrar por responsable. |
+| 32 | GET | `/tareas/:id` | Obtiene una tarea; el Agente solo puede consultar las propias, Administrador y Corredor/Gerente pueden consultar todas. |
+| 33 | PATCH | `/tareas/:id` | Modifica título, descripción y vencimiento de una tarea pendiente; disponible para su responsable, Administrador y Corredor/Gerente. |
+| 34 | PATCH | `/tareas/:id/completar` | Marca una tarea pendiente como completada; disponible para su responsable, Administrador y Corredor/Gerente. |
+| 35 | DELETE | `/tareas/:id` | Cancela una tarea sin borrar el registro; disponible para su responsable, Administrador y Corredor/Gerente. |
+
+### Transiciones de etapas de operaciones
+
+El listado y el detalle incluyen `etapasPermitidas`, una lista de objetos `{ id, descripcion }`. Solo se permiten etapas del mismo tipo de operación o de tipo `AMBAS`, avanzar o retroceder una posición según `orden`, o dar de baja desde una etapa abierta. La baja requiere motivo. Una etapa final o una operación caída no admite cambios. Los cambios no permitidos responden `409` e indican la etapa actual, la pedida y las permitidas.
+
+El seed define las siguientes etapas, todas de tipo `AMBAS`:
+
+| Etapa actual | Etapas permitidas |
+|---|---|
+| Nueva | En gestión, Caída |
+| En gestión | Nueva, En negociación, Caída |
+| En negociación | En gestión, Cerrada, Caída |
+| Cerrada | Ninguna |
+| Caída | Ninguna |
 
 ### Tareas de seguimiento
 
