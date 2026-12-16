@@ -294,6 +294,9 @@ const openapi = {
         ],
       }),
     },
+    '/panel': {
+      get: operation('CRM', 'Obtener resumen de métricas del panel'),
+    },
     '/menu': {
       get: operation('CRM', 'Obtener el menú habilitado para el usuario'),
     },

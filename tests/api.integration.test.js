@@ -43,12 +43,17 @@ const mockPrisma = {
   },
   operacion: {
     findFirst: jest.fn(),
+    findMany: jest.fn(),
     update: jest.fn(),
   },
   etapaOperacion: {
     findUnique: jest.fn(),
+    findMany: jest.fn(),
   },
   visita: {
+    findMany: jest.fn(),
+  },
+  contratoAlquiler: {
     findMany: jest.fn(),
   },
   contactoRol: {
@@ -126,6 +131,17 @@ function dateAfterDays(days) {
   return date.toISOString().slice(0, 10);
 }
 
+function dateAfterLocalDays(days) {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + days);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
 describe('API REST - integración HTTP', () => {
   let agent;
   let otherAgent;
@@ -156,7 +172,10 @@ describe('API REST - integración HTTP', () => {
     mockPrisma.contactoRol.findMany.mockResolvedValue([]);
     mockPrisma.propiedad.findFirst.mockResolvedValue(null);
     mockPrisma.operacion.findFirst.mockResolvedValue(null);
+    mockPrisma.operacion.findMany.mockResolvedValue([]);
+    mockPrisma.etapaOperacion.findMany.mockResolvedValue([]);
     mockPrisma.visita.findMany.mockResolvedValue([]);
+    mockPrisma.contratoAlquiler.findMany.mockResolvedValue([]);
     mockPrisma.tarea.findMany.mockResolvedValue([]);
     mockPrisma.tarea.findFirst.mockResolvedValue(null);
   });
@@ -640,6 +659,173 @@ describe('API REST - integración HTTP', () => {
     expect(response.status).toBe(401);
     expect(response.body.message).toBe('Token no proporcionado');
     expect(mockPrisma.tarea.findMany).not.toHaveBeenCalled();
+  });
+
+  test('GET /panel devuelve métricas de operaciones abiertas, visitas y contratos del agente', async () => {
+    const operationFixtures = [
+      { idUsuario: agent.id, idEtapa: 1, fechaCierre: null, idMotivoBaja: null },
+      { idUsuario: agent.id, idEtapa: 2, fechaCierre: new Date(), idMotivoBaja: null },
+      { idUsuario: agent.id, idEtapa: 2, fechaCierre: null, idMotivoBaja: 4 },
+      { idUsuario: otherAgent.id, idEtapa: 2, fechaCierre: null, idMotivoBaja: null },
+    ];
+    mockPrisma.operacion.findMany.mockImplementation(({ where }) =>
+      operationFixtures
+        .filter((operation) =>
+          (where.idUsuario === undefined || operation.idUsuario === where.idUsuario)
+          && (where.fechaCierre === undefined || operation.fechaCierre === null)
+          && (where.idMotivoBaja === undefined || operation.idMotivoBaja === null)
+        )
+        .map(({ idEtapa }) => ({ idEtapa }))
+    );
+    mockPrisma.etapaOperacion.findMany.mockResolvedValue([
+      { id: 1, descripcion: 'Nueva', orden: 1 },
+      { id: 2, descripcion: 'En gestión', orden: 2 },
+      { id: 3, descripcion: 'Cerrada', orden: 3 },
+    ]);
+
+    const visitDate = new Date();
+    visitDate.setHours(12, 0, 0, 0);
+    const previousWeekVisitDate = new Date(visitDate);
+    previousWeekVisitDate.setDate(previousWeekVisitDate.getDate() - 7);
+    const visitFixtures = [
+      { id: 1, idUsuario: agent.id, fechaHora: visitDate },
+      { id: 2, idUsuario: otherAgent.id, fechaHora: visitDate },
+      { id: 3, idUsuario: agent.id, fechaHora: previousWeekVisitDate },
+    ];
+    mockPrisma.visita.findMany.mockImplementation(({ where }) =>
+      visitFixtures.filter((visit) =>
+        (where.idUsuario === undefined || visit.idUsuario === where.idUsuario)
+        && visit.fechaHora >= where.fechaHora.gte
+        && visit.fechaHora <= where.fechaHora.lte
+      ).map(({ id }) => ({ id }))
+    );
+
+    const dueSoonDate = dateAfterLocalDays(2);
+    const outsideNoticeDate = dateAfterLocalDays(6);
+    const dueSoon = {
+      id: 10,
+      idOperacion: 20,
+      idUsuario: agent.id,
+      fechaVencimiento: new Date(`${dueSoonDate}T00:00:00.000Z`),
+      diasAviso: 5,
+      estado: 'VIGENTE',
+      operacion: { id: 20, propiedad: { direccion: 'Calle 123' } },
+    };
+    const outsideNoticeWindow = {
+      ...dueSoon,
+      id: 11,
+      idOperacion: 21,
+      fechaVencimiento: new Date(`${outsideNoticeDate}T00:00:00.000Z`),
+      diasAviso: 5,
+      operacion: { id: 21, propiedad: { direccion: 'Calle 456' } },
+    };
+    const anotherAgentsContract = {
+      ...dueSoon,
+      id: 12,
+      idOperacion: 22,
+      idUsuario: otherAgent.id,
+      operacion: { id: 22, propiedad: { direccion: 'Calle 789' } },
+    };
+    mockPrisma.contratoAlquiler.findMany.mockImplementation(({ where }) =>
+      [dueSoon, outsideNoticeWindow, anotherAgentsContract].filter((contract) =>
+        where.estado.in.includes(contract.estado)
+        && contract.fechaVencimiento >= where.fechaVencimiento.gte
+        && (
+          where.operacion?.idUsuario === undefined
+          || contract.idUsuario === where.operacion.idUsuario
+        )
+      )
+    );
+
+    const response = await request(app).get('/panel').set(as(agent));
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      operacionesAbiertas: 1,
+      oportunidadesPorEtapa: [
+        { idEtapa: 1, etapa: 'Nueva', orden: 1, cantidad: 1 },
+        { idEtapa: 2, etapa: 'En gestión', orden: 2, cantidad: 0 },
+        { idEtapa: 3, etapa: 'Cerrada', orden: 3, cantidad: 0 },
+      ],
+      visitasSemana: 1,
+      contratosPorVencer: {
+        cantidad: 1,
+        contratos: [{
+          id: 10,
+          idOperacion: 20,
+          direccionPropiedad: 'Calle 123',
+          fechaVencimiento: dueSoonDate,
+          diasRestantes: 2,
+        }],
+      },
+    });
+
+    expect(mockPrisma.operacion.findMany).toHaveBeenCalledWith({
+      where: { idUsuario: agent.id, fechaCierre: null, idMotivoBaja: null },
+      select: { idEtapa: true },
+    });
+    expect(mockPrisma.contratoAlquiler.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          operacion: { idUsuario: agent.id },
+          estado: { in: ['VIGENTE', 'POR_VENCER'] },
+        }),
+        orderBy: { fechaVencimiento: 'asc' },
+      })
+    );
+
+    const visitWhere = mockPrisma.visita.findMany.mock.calls[0][0].where;
+    expect(visitWhere.idUsuario).toBe(agent.id);
+    expect(visitWhere.fechaHora.gte.getDay()).toBe(1);
+    expect(visitWhere.fechaHora.gte.getHours()).toBe(0);
+    expect(visitWhere.fechaHora.lte.getDay()).toBe(0);
+    expect(visitWhere.fechaHora.lte.getHours()).toBe(23);
+    expect(visitWhere.fechaHora.lte.getMinutes()).toBe(59);
+    expect(visitWhere.fechaHora.lte.getSeconds()).toBe(59);
+  });
+
+  test('GET /panel permite al administrador ver todas las operaciones y visitas', async () => {
+    const operations = [
+      { idUsuario: agent.id, idEtapa: 1, fechaCierre: null, idMotivoBaja: null },
+      { idUsuario: otherAgent.id, idEtapa: 2, fechaCierre: null, idMotivoBaja: null },
+      { idUsuario: otherAgent.id, idEtapa: 3, fechaCierre: new Date(), idMotivoBaja: null },
+    ];
+    mockPrisma.operacion.findMany.mockImplementation(({ where }) =>
+      operations
+        .filter((operation) =>
+          (where.idUsuario === undefined || operation.idUsuario === where.idUsuario)
+          && (where.fechaCierre === undefined || operation.fechaCierre === null)
+          && (where.idMotivoBaja === undefined || operation.idMotivoBaja === null)
+        )
+        .map(({ idEtapa }) => ({ idEtapa }))
+    );
+    mockPrisma.etapaOperacion.findMany.mockResolvedValue([
+      { id: 1, descripcion: 'Nueva', orden: 1 },
+      { id: 2, descripcion: 'En gestión', orden: 2 },
+      { id: 3, descripcion: 'Cerrada', orden: 3 },
+    ]);
+    mockPrisma.visita.findMany.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+
+    const response = await request(app).get('/panel').set(as(admin));
+
+    expect(response.status).toBe(200);
+    expect(response.body.operacionesAbiertas).toBe(2);
+    expect(response.body.oportunidadesPorEtapa.map(({ cantidad }) => cantidad)).toEqual([1, 1, 0]);
+    expect(response.body.visitasSemana).toBe(2);
+    expect(mockPrisma.operacion.findMany).toHaveBeenCalledWith({
+      where: { fechaCierre: null, idMotivoBaja: null },
+      select: { idEtapa: true },
+    });
+    expect(mockPrisma.visita.findMany.mock.calls[0][0].where.idUsuario).toBeUndefined();
+    expect(mockPrisma.contratoAlquiler.findMany.mock.calls[0][0].where.operacion).toBeUndefined();
+  });
+
+  test('GET /panel devuelve 401 sin token', async () => {
+    const response = await request(app).get('/panel');
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Token no proporcionado');
+    expect(mockPrisma.operacion.findMany).not.toHaveBeenCalled();
   });
 
   test('POST /tareas crea la tarea para el agente autenticado y agrega los datos relacionados', async () => {

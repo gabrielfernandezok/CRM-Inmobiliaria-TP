@@ -641,6 +641,104 @@ async function listarContratos({ user, query }) {
   });
 }
 
+async function obtenerPanel({ user }) {
+  assertSupportedUser(user);
+
+  const now = new Date();
+  // La semana se calcula en la zona horaria local del servidor.
+  const weekStart = new Date(now);
+  weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
+  weekStart.setHours(0, 0, 0, 0);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 6);
+  weekEnd.setHours(23, 59, 59, 999);
+
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const contractOwnerWhere = canManageAll(user) ? {} : { operacion: { idUsuario: user.id } };
+
+  const [stages, operations, visits, candidateContracts] = await Promise.all([
+    prisma.etapaOperacion.findMany({
+      orderBy: { orden: 'asc' },
+      select: { id: true, descripcion: true, orden: true },
+    }),
+    prisma.operacion.findMany({
+      where: {
+        ...ownedWhere(user),
+        fechaCierre: null,
+        idMotivoBaja: null,
+      },
+      select: { idEtapa: true },
+    }),
+    prisma.visita.findMany({
+      where: {
+        ...ownedWhere(user),
+        fechaHora: { gte: weekStart, lte: weekEnd },
+      },
+      select: { id: true },
+    }),
+    prisma.contratoAlquiler.findMany({
+      where: {
+        ...contractOwnerWhere,
+        estado: { in: ['VIGENTE', 'POR_VENCER'] },
+        fechaVencimiento: { gte: today },
+      },
+      select: {
+        id: true,
+        idOperacion: true,
+        fechaVencimiento: true,
+        diasAviso: true,
+        operacion: {
+          select: {
+            propiedad: { select: { direccion: true } },
+          },
+        },
+      },
+      orderBy: { fechaVencimiento: 'asc' },
+    }),
+  ]);
+
+  const stageCounts = new Map();
+  for (const operation of operations) {
+    stageCounts.set(operation.idEtapa, (stageCounts.get(operation.idEtapa) || 0) + 1);
+  }
+
+  const contratos = candidateContracts.flatMap((contract) => {
+    const fechaVencimiento = new Date(contract.fechaVencimiento);
+    const contractDate = new Date(
+      Date.UTC(
+        fechaVencimiento.getUTCFullYear(),
+        fechaVencimiento.getUTCMonth(),
+        fechaVencimiento.getUTCDate()
+      )
+    );
+    const diasRestantes = Math.round((contractDate - today) / 86400000);
+    if (diasRestantes < 0 || diasRestantes > contract.diasAviso) return [];
+
+    return [{
+      id: contract.id,
+      idOperacion: contract.idOperacion,
+      direccionPropiedad: contract.operacion.propiedad.direccion,
+      fechaVencimiento: fechaVencimiento.toISOString().slice(0, 10),
+      diasRestantes,
+    }];
+  });
+
+  return {
+    operacionesAbiertas: operations.length,
+    oportunidadesPorEtapa: stages.map((stage) => ({
+      idEtapa: stage.id,
+      etapa: stage.descripcion,
+      orden: stage.orden,
+      cantidad: stageCounts.get(stage.id) || 0,
+    })),
+    visitasSemana: visits.length,
+    contratosPorVencer: {
+      cantidad: contratos.length,
+      contratos,
+    },
+  };
+}
+
 async function obtenerMenu({ user }) {
   assertSupportedUser(user);
   const perfiles = await prisma.perfilUsuario.findMany({
@@ -718,6 +816,7 @@ module.exports = {
   crearOferta,
   crearContrato,
   listarContratos,
+  obtenerPanel,
   obtenerMenu,
   obtenerCatalogos,
   crearTarea,

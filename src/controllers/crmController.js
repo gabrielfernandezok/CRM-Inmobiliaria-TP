@@ -333,6 +333,7 @@ const cancelarTarea = endpoint((req, res) => {
 });
 const obtenerMenu = endpoint((req) => service.obtenerMenu({ user: req.user }));
 const obtenerCatalogos = endpoint(() => service.obtenerCatalogos());
+const obtenerPanel = endpoint((req) => service.obtenerPanel({ user: req.user }));
 
 module.exports = {
   endpoint,
@@ -374,4 +375,5 @@ module.exports = {
   cancelarTarea,
   obtenerMenu,
   obtenerCatalogos,
+  obtenerPanel,
 };

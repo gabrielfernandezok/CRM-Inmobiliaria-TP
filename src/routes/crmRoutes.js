@@ -53,6 +53,7 @@ router.post(
   controller.crearContrato
 );
 router.get('/contratos', authenticated, requireProfiles(...records), controller.listarContratos);
+router.get('/panel', authenticated, controller.obtenerPanel);
 router.get('/menu', authenticated, requireProfiles(...records), controller.obtenerMenu);
 router.get('/catalogos', authenticated, requireProfiles(...records), controller.obtenerCatalogos);
 
