@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const service = require('../services/crmService');
+const { spanishIssueMessage } = require('../middlewares/validate');
 
 const idSchema = z.coerce.number().int().positive();
 const nullableIdSchema = z.union([idSchema, z.null()]).optional();
@@ -174,6 +175,37 @@ const listContractsSchema = z.object({
     !vencimientoDesde || !vencimientoHasta || vencimientoDesde <= vencimientoHasta,
   { message: 'El rango de vencimiento no es válido' }
 );
+const tareaTitleSchema = z
+  .string()
+  .trim()
+  .min(1, 'El título es obligatorio')
+  .max(150, 'El título no puede superar los 150 caracteres');
+const tareaDateSchema = dateSchema.refine(
+  (value) => value >= new Date().toISOString().slice(0, 10),
+  'La fecha de vencimiento no puede ser anterior a hoy'
+);
+const createTareaSchema = z.object({
+  titulo: tareaTitleSchema,
+  descripcion: z.string().nullable().optional(),
+  fechaVencimiento: tareaDateSchema,
+  idContacto: idSchema.optional(),
+  idOperacion: idSchema.optional(),
+  idUsuario: idSchema.optional(),
+});
+const updateTareaSchema = z
+  .object({
+    titulo: tareaTitleSchema.optional(),
+    descripcion: z.string().nullable().optional(),
+    fechaVencimiento: tareaDateSchema.optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, 'Debe enviar al menos un campo para modificar');
+const listTareasSchema = z.object({
+  estado: z.enum(['PENDIENTE', 'COMPLETADA', 'CANCELADA']).optional(),
+  vencidas: z.enum(['true', 'false']).optional(),
+  idUsuario: idSchema.optional(),
+  idContacto: idSchema.optional(),
+  idOperacion: idSchema.optional(),
+});
 
 function parseId(req, res, key = 'id') {
   const parsed = idSchema.safeParse(req.params[key]);
@@ -184,10 +216,16 @@ function parseId(req, res, key = 'id') {
   return parsed.data;
 }
 
-function parseQuery(schema, req, res) {
+function parseQuery(schema, req, res, localizeErrors = false) {
   const result = schema.safeParse(req.query);
   if (!result.success) {
-    res.status(400).json({ message: 'Datos inválidos', errors: result.error.issues });
+    const errors = localizeErrors
+      ? result.error.issues.map((issue) => ({
+          ...issue,
+          message: spanishIssueMessage(issue),
+        }))
+      : result.error.issues;
+    res.status(400).json({ message: 'Datos inválidos', errors });
     return null;
   }
   return result.data;
@@ -272,6 +310,27 @@ const listarContratos = endpoint((req, res) => {
   const query = parseQuery(listContractsSchema, req, res);
   return query && service.listarContratos({ user: req.user, query });
 });
+const crearTarea = endpoint((req) => service.crearTarea({ user: req.user, data: req.body }), 201);
+const listarTareas = endpoint((req, res) => {
+  const query = parseQuery(listTareasSchema, req, res, true);
+  return query && service.listarTareas({ user: req.user, query });
+});
+const obtenerTarea = endpoint((req, res) => {
+  const id = parseId(req, res);
+  return id === null ? undefined : service.obtenerTarea({ user: req.user, id });
+});
+const actualizarTarea = endpoint((req, res) => {
+  const id = parseId(req, res);
+  return id === null ? undefined : service.actualizarTarea({ user: req.user, id, data: req.body });
+});
+const completarTarea = endpoint((req, res) => {
+  const id = parseId(req, res);
+  return id === null ? undefined : service.completarTarea({ user: req.user, id });
+});
+const cancelarTarea = endpoint((req, res) => {
+  const id = parseId(req, res);
+  return id === null ? undefined : service.cancelarTarea({ user: req.user, id });
+});
 const obtenerMenu = endpoint((req) => service.obtenerMenu({ user: req.user }));
 const obtenerCatalogos = endpoint(() => service.obtenerCatalogos());
 
@@ -287,6 +346,9 @@ module.exports = {
   etapaSchema,
   ofertaSchema,
   contratoSchema,
+  createTareaSchema,
+  updateTareaSchema,
+  listTareasSchema,
   listarInteracciones,
   crearInteraccion,
   crearBusqueda,
@@ -304,6 +366,12 @@ module.exports = {
   crearOferta,
   crearContrato,
   listarContratos,
+  crearTarea,
+  listarTareas,
+  obtenerTarea,
+  actualizarTarea,
+  completarTarea,
+  cancelarTarea,
   obtenerMenu,
   obtenerCatalogos,
 };

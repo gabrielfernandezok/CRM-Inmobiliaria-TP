@@ -23,6 +23,9 @@ function operation(tag, summary, options = {}) {
   if (options.notFound) {
     responses['404'] = response('No se encontró el recurso solicitado.');
   }
+  if (options.conflict) {
+    responses['409'] = response('La tarea no se encuentra en un estado que permita esta operación.');
+  }
 
   const result = {
     tags: [tag],
@@ -62,6 +65,7 @@ const openapi = {
     { name: 'Autenticación' },
     { name: 'Contactos' },
     { name: 'CRM' },
+    { name: 'Tareas' },
     { name: 'Usuarios y permisos' },
   ],
   paths: {
@@ -182,6 +186,60 @@ const openapi = {
       post: operation('CRM', 'Registrar una visita', {
         successCode: '201',
         body: 'VisitaRequest',
+      }),
+    },
+    '/tareas': {
+      get: operation('Tareas', 'Listar tareas', {
+        parameters: [
+          {
+            name: 'estado',
+            in: 'query',
+            schema: { type: 'string', enum: ['PENDIENTE', 'COMPLETADA', 'CANCELADA'] },
+          },
+          {
+            name: 'vencidas',
+            in: 'query',
+            description: 'Si es true, limita a tareas pendientes con vencimiento anterior a hoy.',
+            schema: { type: 'boolean' },
+          },
+          {
+            name: 'idUsuario',
+            in: 'query',
+            description: 'Solo Administrador y Corredor/Gerente pueden filtrar por responsable.',
+            schema: { type: 'integer', minimum: 1 },
+          },
+          { name: 'idContacto', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'idOperacion', in: 'query', schema: { type: 'integer', minimum: 1 } },
+        ],
+      }),
+      post: operation('Tareas', 'Crear una tarea de seguimiento', {
+        successCode: '201',
+        body: 'TareaRequest',
+        notFound: true,
+      }),
+    },
+    '/tareas/{id}': {
+      get: operation('Tareas', 'Obtener una tarea', {
+        parameters: [idParameter],
+        notFound: true,
+      }),
+      patch: operation('Tareas', 'Actualizar una tarea pendiente', {
+        parameters: [idParameter],
+        body: 'ActualizarTareaRequest',
+        notFound: true,
+        conflict: true,
+      }),
+      delete: operation('Tareas', 'Cancelar una tarea (baja lógica)', {
+        parameters: [idParameter],
+        notFound: true,
+        conflict: true,
+      }),
+    },
+    '/tareas/{id}/completar': {
+      patch: operation('Tareas', 'Completar una tarea', {
+        parameters: [idParameter],
+        notFound: true,
+        conflict: true,
       }),
     },
     '/operaciones': {
@@ -527,6 +585,39 @@ const openapi = {
           estado: { type: 'string', enum: ['VIGENTE', 'POR_VENCER', 'VENCIDO', 'RENOVADO', 'RESCINDIDO'] },
           fechaRescision: { type: 'string', format: 'date', nullable: true },
           garantes: { type: 'array', items: { type: 'integer', minimum: 1 }, uniqueItems: true },
+        },
+      },
+      TareaRequest: {
+        type: 'object',
+        required: ['titulo', 'fechaVencimiento'],
+        properties: {
+          titulo: { type: 'string', minLength: 1, maxLength: 150 },
+          descripcion: { type: 'string', nullable: true },
+          fechaVencimiento: {
+            type: 'string',
+            format: 'date',
+            description: 'Debe ser hoy o una fecha futura.',
+          },
+          idContacto: { type: 'integer', minimum: 1 },
+          idOperacion: { type: 'integer', minimum: 1 },
+          idUsuario: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Solo Administrador y Corredor/Gerente pueden asignar otro responsable.',
+          },
+        },
+      },
+      ActualizarTareaRequest: {
+        type: 'object',
+        minProperties: 1,
+        properties: {
+          titulo: { type: 'string', minLength: 1, maxLength: 150 },
+          descripcion: { type: 'string', nullable: true },
+          fechaVencimiento: {
+            type: 'string',
+            format: 'date',
+            description: 'Debe ser hoy o una fecha futura.',
+          },
         },
       },
       ActualizarPerfilesRequest: {

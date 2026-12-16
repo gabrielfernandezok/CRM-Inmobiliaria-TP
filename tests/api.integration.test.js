@@ -34,6 +34,12 @@ const mockPrisma = {
     findMany: jest.fn(),
     findUnique: jest.fn(),
   },
+  tarea: {
+    findMany: jest.fn(),
+    findFirst: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+  },
   operacion: {
     findFirst: jest.fn(),
     update: jest.fn(),
@@ -112,10 +118,18 @@ function makeContact(id, idUsuario) {
   };
 }
 
+function dateAfterDays(days) {
+  const date = new Date();
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 describe('API REST - integración HTTP', () => {
   let agent;
   let otherAgent;
   let admin;
+  let manager;
 
   beforeAll(async () => {
     process.env.JWT_SECRET = testSecret;
@@ -123,13 +137,14 @@ describe('API REST - integración HTTP', () => {
     agent = makeUser(1, 'agente1', 'Agente', hashedPassword);
     otherAgent = makeUser(2, 'agente2', 'Agente', hashedPassword);
     admin = makeUser(3, 'admin', 'Administrador', hashedPassword);
+    manager = makeUser(4, 'gerente', 'Corredor/Gerente', hashedPassword);
   });
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
     mockPrisma.usuario.findUnique.mockImplementation(({ where }) => {
-      return [agent, otherAgent, admin].find((user) => user.id === where.id) || null;
+      return [agent, otherAgent, admin, manager].find((user) => user.id === where.id) || null;
     });
     mockPrisma.usuario.findFirst.mockResolvedValue(null);
     mockPrisma.personaFisica.findUnique.mockResolvedValue(null);
@@ -138,7 +153,10 @@ describe('API REST - integración HTTP', () => {
     mockPrisma.contacto.findFirst.mockResolvedValue(null);
     mockPrisma.contactoRol.findMany.mockResolvedValue([]);
     mockPrisma.propiedad.findFirst.mockResolvedValue(null);
+    mockPrisma.operacion.findFirst.mockResolvedValue(null);
     mockPrisma.visita.findMany.mockResolvedValue([]);
+    mockPrisma.tarea.findMany.mockResolvedValue([]);
+    mockPrisma.tarea.findFirst.mockResolvedValue(null);
   });
 
   function tokenFor(user) {
@@ -154,6 +172,8 @@ describe('API REST - integración HTTP', () => {
     expect(specification.body.openapi).toBe('3.0.3');
     expect(specification.body.paths['/auth/login'].post).toBeDefined();
     expect(specification.body.paths['/propiedades'].post.security).toEqual([{ bearerAuth: [] }]);
+    expect(specification.body.paths['/tareas'].post.security).toEqual([{ bearerAuth: [] }]);
+    expect(specification.body.paths['/tareas/{id}/completar'].patch.responses['409']).toBeDefined();
 
     const documentation = await request(app).get('/api-docs/').expect(200);
     expect(documentation.text).toContain('Swagger UI');
@@ -599,6 +619,433 @@ describe('API REST - integración HTTP', () => {
     expect(detailResponse.status).toBe(404);
     expect(detailResponse.body.message).toBe('Recurso no encontrado');
     expect(mockPrisma.propiedad.findUnique).not.toHaveBeenCalled();
+  });
+
+  test('GET /tareas devuelve 401 sin token', async () => {
+    const response = await request(app).get('/tareas');
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Token no proporcionado');
+    expect(mockPrisma.tarea.findMany).not.toHaveBeenCalled();
+  });
+
+  test('POST /tareas crea la tarea para el agente autenticado y agrega los datos relacionados', async () => {
+    const fechaVencimiento = dateAfterDays(1);
+    mockPrisma.contacto.findFirst.mockResolvedValue({ id: 11, idUsuario: agent.id });
+    mockPrisma.operacion.findFirst.mockResolvedValue({ id: 30, idUsuario: agent.id });
+    mockPrisma.tarea.create.mockResolvedValue({
+      id: 41,
+      idUsuario: agent.id,
+      idContacto: 11,
+      idOperacion: 30,
+      titulo: 'Llamar al interesado',
+      descripcion: 'Coordinar una visita',
+      fechaVencimiento: new Date(`${fechaVencimiento}T00:00:00.000Z`),
+      estado: 'PENDIENTE',
+      fechaCompletada: null,
+      fechaCreacion: new Date(),
+      contacto: {
+        tipoPersona: 'FISICA',
+        personaFisica: { apellido: 'Pérez', nombres: 'Ana' },
+        personaJuridica: null,
+      },
+      operacion: { propiedad: { direccion: 'Calle 123' } },
+    });
+
+    const response = await request(app)
+      .post('/tareas')
+      .set(as(agent))
+      .send({
+        titulo: '  Llamar al interesado  ',
+        descripcion: 'Coordinar una visita',
+        fechaVencimiento,
+        idContacto: 11,
+        idOperacion: 30,
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      id: 41,
+      idUsuario: agent.id,
+      titulo: 'Llamar al interesado',
+      nombreContacto: 'Pérez Ana',
+      direccionPropiedad: 'Calle 123',
+    });
+    expect(mockPrisma.tarea.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          idUsuario: agent.id,
+          idContacto: 11,
+          idOperacion: 30,
+          titulo: 'Llamar al interesado',
+          fechaVencimiento: new Date(`${fechaVencimiento}T00:00:00.000Z`),
+        }),
+      })
+    );
+  });
+
+  test('POST /tareas rechaza un título vacío y una fecha de vencimiento pasada', async () => {
+    const fechaPasada = dateAfterDays(-1);
+    const baseBody = { titulo: 'Llamar', fechaVencimiento: dateAfterDays(1) };
+
+    const emptyTitleResponse = await request(app)
+      .post('/tareas')
+      .set(as(agent))
+      .send({ ...baseBody, titulo: '   ' });
+    expect(emptyTitleResponse.status).toBe(400);
+    expect(emptyTitleResponse.body.errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: ['titulo'] })])
+    );
+
+    const pastDateResponse = await request(app)
+      .post('/tareas')
+      .set(as(agent))
+      .send({ ...baseBody, fechaVencimiento: fechaPasada });
+    expect(pastDateResponse.status).toBe(400);
+    expect(pastDateResponse.body.errors.map((error) => error.message)).toContain(
+      'La fecha de vencimiento no puede ser anterior a hoy'
+    );
+
+    const longTitleResponse = await request(app)
+      .post('/tareas')
+      .set(as(agent))
+      .send({ ...baseBody, titulo: 'x'.repeat(151) });
+    expect(longTitleResponse.status).toBe(400);
+    expect(mockPrisma.tarea.create).not.toHaveBeenCalled();
+  });
+
+  test('un agente recibe 403 si intenta asignar una tarea a otro usuario', async () => {
+    const response = await request(app)
+      .post('/tareas')
+      .set(as(agent))
+      .send({
+        titulo: 'Llamar',
+        fechaVencimiento: dateAfterDays(1),
+        idUsuario: otherAgent.id,
+      });
+
+    expect(response.status).toBe(403);
+    expect(response.body.message).toBe('No tiene permisos para asignar tareas a otros usuarios');
+    expect(mockPrisma.tarea.create).not.toHaveBeenCalled();
+  });
+
+  test('un administrador o gerente puede asignar una tarea a otro usuario', async () => {
+    const fechaVencimiento = dateAfterDays(1);
+    mockPrisma.tarea.create.mockResolvedValueOnce({
+      id: 42,
+      idUsuario: otherAgent.id,
+      titulo: 'Llamar',
+      fechaVencimiento: new Date(`${fechaVencimiento}T00:00:00.000Z`),
+      contacto: null,
+      operacion: null,
+    }).mockResolvedValueOnce({
+      id: 43,
+      idUsuario: otherAgent.id,
+      titulo: 'Llamar',
+      fechaVencimiento: new Date(`${fechaVencimiento}T00:00:00.000Z`),
+      contacto: null,
+      operacion: null,
+    });
+
+    const response = await request(app)
+      .post('/tareas')
+      .set(as(admin))
+      .send({ titulo: 'Llamar', fechaVencimiento, idUsuario: otherAgent.id });
+
+    expect(response.status).toBe(201);
+    expect(response.body.idUsuario).toBe(otherAgent.id);
+    expect(mockPrisma.tarea.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ idUsuario: otherAgent.id }),
+      })
+    );
+
+    const managerResponse = await request(app)
+      .post('/tareas')
+      .set(as(manager))
+      .send({ titulo: 'Llamar', fechaVencimiento, idUsuario: otherAgent.id });
+
+    expect(managerResponse.status).toBe(201);
+    expect(managerResponse.body.idUsuario).toBe(otherAgent.id);
+    expect(mockPrisma.tarea.create).toHaveBeenCalledTimes(2);
+  });
+
+  test('un agente no puede crear tareas ligadas a contactos u operaciones ajenos', async () => {
+    const body = { titulo: 'Llamar', fechaVencimiento: dateAfterDays(1) };
+
+    const contactResponse = await request(app)
+      .post('/tareas')
+      .set(as(agent))
+      .send({ ...body, idContacto: 99 });
+    expect(contactResponse.status).toBe(404);
+
+    const operationResponse = await request(app)
+      .post('/tareas')
+      .set(as(agent))
+      .send({ ...body, idOperacion: 99 });
+    expect(operationResponse.status).toBe(404);
+    expect(mockPrisma.tarea.create).not.toHaveBeenCalled();
+    expect(mockPrisma.contacto.findFirst).toHaveBeenCalledWith({
+      where: { id: 99, idUsuario: agent.id },
+    });
+    expect(mockPrisma.operacion.findFirst).toHaveBeenCalledWith({
+      where: { id: 99, idUsuario: agent.id },
+    });
+  });
+
+  test('un agente recibe 404 al ver o cambiar el estado de una tarea ajena', async () => {
+    const requests = [
+      ['get', '/tareas/90'],
+      ['patch', '/tareas/90', { titulo: 'Cambiar título' }],
+      ['patch', '/tareas/90/completar'],
+      ['delete', '/tareas/90'],
+    ];
+
+    for (const [method, path, body] of requests) {
+      const call = request(app)[method](path).set(as(agent));
+      if (body) call.send(body);
+      const response = await call;
+      expect(response.status).toBe(404);
+      expect(response.body.message).toBe('Recurso no encontrado');
+    }
+
+    expect(mockPrisma.tarea.update).not.toHaveBeenCalled();
+    expect(mockPrisma.tarea.findFirst).toHaveBeenCalledTimes(4);
+    expect(mockPrisma.tarea.findFirst).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ where: { id: 90, idUsuario: agent.id } })
+    );
+  });
+
+  test('GET /tareas filtra vencidas para el agente y administradores y gerentes ven todas', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const cutoff = new Date(`${today}T00:00:00.000Z`);
+
+    const overdueResponse = await request(app)
+      .get(`/tareas?vencidas=true&idUsuario=${otherAgent.id}`)
+      .set(as(agent));
+    expect(overdueResponse.status).toBe(200);
+    expect(mockPrisma.tarea.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: {
+          idUsuario: agent.id,
+          estado: 'PENDIENTE',
+          fechaVencimiento: { lt: cutoff },
+        },
+        orderBy: { fechaVencimiento: 'asc' },
+      })
+    );
+
+    mockPrisma.tarea.findMany.mockResolvedValueOnce([
+      {
+        id: 91,
+        idUsuario: otherAgent.id,
+        estado: 'COMPLETADA',
+        fechaVencimiento: cutoff,
+        contacto: {
+          tipoPersona: 'JURIDICA',
+          personaFisica: null,
+          personaJuridica: { razonSocial: 'Inmobiliaria del Sur S.A.' },
+        },
+        operacion: { propiedad: { direccion: 'Calle 456' } },
+      },
+    ]);
+    const adminResponse = await request(app).get('/tareas').set(as(admin));
+
+    expect(adminResponse.status).toBe(200);
+    expect(adminResponse.body).toMatchObject([
+      {
+        id: 91,
+        nombreContacto: 'Inmobiliaria del Sur S.A.',
+        direccionPropiedad: 'Calle 456',
+      },
+    ]);
+    expect(mockPrisma.tarea.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {},
+        orderBy: { fechaVencimiento: 'asc' },
+      })
+    );
+
+    await request(app).get('/tareas').set(as(manager)).expect(200);
+    expect(mockPrisma.tarea.findMany).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: {},
+        orderBy: { fechaVencimiento: 'asc' },
+      })
+    );
+  });
+
+  test('GET /tareas permite filtrar por usuario, estado, contacto y operación al administrador', async () => {
+    await request(app)
+      .get('/tareas?idUsuario=2&estado=COMPLETADA&idContacto=11&idOperacion=30')
+      .set(as(admin))
+      .expect(200);
+
+    expect(mockPrisma.tarea.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          idUsuario: otherAgent.id,
+          estado: 'COMPLETADA',
+          idContacto: 11,
+          idOperacion: 30,
+        },
+      })
+    );
+  });
+
+  test('GET /tareas rechaza filtros inválidos con 400', async () => {
+    const response = await request(app)
+      .get('/tareas?estado=ARCHIVADA')
+      .set(as(agent));
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Datos inválidos');
+    expect(response.body.errors[0].message).toBe('El valor seleccionado no es válido');
+    expect(mockPrisma.tarea.findMany).not.toHaveBeenCalled();
+  });
+
+  test('GET /tareas/:id devuelve el detalle de una tarea propia', async () => {
+    const task = {
+      id: 92,
+      idUsuario: agent.id,
+      estado: 'PENDIENTE',
+      titulo: 'Llamar',
+      contacto: null,
+      operacion: null,
+    };
+    mockPrisma.tarea.findFirst.mockResolvedValue(task);
+
+    const response = await request(app).get('/tareas/92').set(as(agent));
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ id: 92, nombreContacto: null, direccionPropiedad: null });
+    expect(mockPrisma.tarea.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 92, idUsuario: agent.id } })
+    );
+  });
+
+  test('PATCH /tareas/:id modifica una tarea pendiente y rechaza las completadas', async () => {
+    const pendingTask = { id: 93, idUsuario: agent.id, estado: 'PENDIENTE', contacto: null, operacion: null };
+    const completedTask = { ...pendingTask, estado: 'COMPLETADA' };
+    mockPrisma.tarea.findFirst
+      .mockResolvedValueOnce(pendingTask)
+      .mockResolvedValueOnce(completedTask);
+    const fechaVencimiento = dateAfterDays(2);
+    mockPrisma.tarea.update.mockResolvedValue({
+      ...pendingTask,
+      titulo: 'Título actualizado',
+    });
+
+    const emptyPatchResponse = await request(app)
+      .patch('/tareas/93')
+      .set(as(agent))
+      .send({});
+    expect(emptyPatchResponse.status).toBe(400);
+
+    const response = await request(app)
+      .patch('/tareas/93')
+      .set(as(agent))
+      .send({ titulo: 'Título actualizado', descripcion: null, fechaVencimiento });
+
+    expect(response.status).toBe(200);
+    expect(response.body.titulo).toBe('Título actualizado');
+    expect(mockPrisma.tarea.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 93 },
+        data: {
+          titulo: 'Título actualizado',
+          descripcion: null,
+          fechaVencimiento: new Date(`${fechaVencimiento}T00:00:00.000Z`),
+        },
+      })
+    );
+
+    const completedResponse = await request(app)
+      .patch('/tareas/93')
+      .set(as(agent))
+      .send({ titulo: 'No modificar' });
+    expect(completedResponse.status).toBe(409);
+    expect(mockPrisma.tarea.update).toHaveBeenCalledTimes(1);
+  });
+
+  test('completar guarda fechaCompletada y no permite completar dos veces', async () => {
+    const pendingTask = { id: 94, idUsuario: agent.id, estado: 'PENDIENTE', contacto: null, operacion: null };
+    const completedTask = {
+      ...pendingTask,
+      estado: 'COMPLETADA',
+      fechaCompletada: new Date(),
+    };
+    mockPrisma.tarea.findFirst
+      .mockResolvedValueOnce(pendingTask)
+      .mockResolvedValueOnce(completedTask)
+      .mockResolvedValueOnce({ ...pendingTask, estado: 'CANCELADA' });
+    mockPrisma.tarea.update.mockResolvedValue(completedTask);
+
+    const firstResponse = await request(app)
+      .patch('/tareas/94/completar')
+      .set(as(agent));
+    expect(firstResponse.status).toBe(200);
+    expect(firstResponse.body.estado).toBe('COMPLETADA');
+    expect(mockPrisma.tarea.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 94 },
+        data: { estado: 'COMPLETADA', fechaCompletada: expect.any(Date) },
+      })
+    );
+
+    const repeatedResponse = await request(app)
+      .patch('/tareas/94/completar')
+      .set(as(agent));
+    expect(repeatedResponse.status).toBe(409);
+
+    const cancelledResponse = await request(app)
+      .patch('/tareas/94/completar')
+      .set(as(agent));
+    expect(cancelledResponse.status).toBe(409);
+    expect(mockPrisma.tarea.update).toHaveBeenCalledTimes(1);
+  });
+
+  test('DELETE /tareas/:id cancela sin borrar y rechaza cancelar dos veces', async () => {
+    const pendingTask = { id: 95, idUsuario: agent.id, estado: 'PENDIENTE', contacto: null, operacion: null };
+    const cancelledTask = { ...pendingTask, estado: 'CANCELADA' };
+    mockPrisma.tarea.findFirst
+      .mockResolvedValueOnce(pendingTask)
+      .mockResolvedValueOnce(cancelledTask);
+    mockPrisma.tarea.update.mockResolvedValue(cancelledTask);
+
+    const firstResponse = await request(app).delete('/tareas/95').set(as(agent));
+    expect(firstResponse.status).toBe(200);
+    expect(firstResponse.body.estado).toBe('CANCELADA');
+    expect(mockPrisma.tarea.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 95 },
+        data: { estado: 'CANCELADA' },
+      })
+    );
+
+    const repeatedResponse = await request(app).delete('/tareas/95').set(as(agent));
+    expect(repeatedResponse.status).toBe(409);
+    expect(mockPrisma.tarea.update).toHaveBeenCalledTimes(1);
+  });
+
+  test('un administrador puede cancelar una tarea asignada a otro agente', async () => {
+    const task = { id: 96, idUsuario: otherAgent.id, estado: 'PENDIENTE', contacto: null, operacion: null };
+    mockPrisma.tarea.findFirst.mockResolvedValue(task);
+    mockPrisma.tarea.update.mockResolvedValue({ ...task, estado: 'CANCELADA' });
+
+    const response = await request(app).delete('/tareas/96').set(as(admin));
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.tarea.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 96 } })
+    );
+    expect(mockPrisma.tarea.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { estado: 'CANCELADA' } })
+    );
   });
 
   test('POST /contactos crea un contacto con el agente autenticado como dueño', async () => {

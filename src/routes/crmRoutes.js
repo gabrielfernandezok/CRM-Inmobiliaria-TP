@@ -7,6 +7,18 @@ const router = express.Router();
 const authenticated = requireAuth;
 const records = ['Administrador', 'Corredor/Gerente', 'Agente'];
 
+router.post('/tareas', authenticated, validate(controller.createTareaSchema), controller.crearTarea);
+router.get('/tareas', authenticated, controller.listarTareas);
+router.get('/tareas/:id', authenticated, controller.obtenerTarea);
+router.patch('/tareas/:id/completar', authenticated, controller.completarTarea);
+router.patch(
+  '/tareas/:id',
+  authenticated,
+  validate(controller.updateTareaSchema),
+  controller.actualizarTarea
+);
+router.delete('/tareas/:id', authenticated, controller.cancelarTarea);
+
 router.post('/consultas', authenticated, requireProfiles(...records), validate(controller.consultaSchema), controller.crearConsulta);
 router.get('/consultas', authenticated, requireProfiles(...records), controller.listarConsultas);
 

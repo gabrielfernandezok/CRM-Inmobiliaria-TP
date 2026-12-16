@@ -19,6 +19,20 @@ const OPERATION_STAGE_TRANSITIONS = {
     caida: [],
   },
 };
+const TAREA_INCLUDE = {
+  contacto: {
+    select: {
+      tipoPersona: true,
+      personaFisica: { select: { apellido: true, nombres: true } },
+      personaJuridica: { select: { razonSocial: true } },
+    },
+  },
+  operacion: {
+    select: {
+      propiedad: { select: { direccion: true } },
+    },
+  },
+};
 
 function errorWithStatus(statusCode, message) {
   const error = new Error(message);
@@ -71,6 +85,137 @@ async function getOperation(user, id) {
   });
   if (!operation) throw errorWithStatus(404, 'Recurso no encontrado');
   return operation;
+}
+
+function presentTask(task) {
+  const contacto = task.contacto;
+  const nombreContacto = !contacto
+    ? null
+    : contacto.tipoPersona === 'FISICA'
+      ? `${contacto.personaFisica?.apellido || ''} ${contacto.personaFisica?.nombres || ''}`.trim()
+      : contacto.personaJuridica?.razonSocial || null;
+
+  return {
+    ...task,
+    nombreContacto,
+    direccionPropiedad: task.operacion?.propiedad?.direccion || null,
+  };
+}
+
+async function getTask(user, id) {
+  const task = await prisma.tarea.findFirst({
+    where: { id, ...ownedWhere(user) },
+    include: TAREA_INCLUDE,
+  });
+  if (!task) throw errorWithStatus(404, 'Recurso no encontrado');
+  return task;
+}
+
+async function crearTarea({ user, data }) {
+  assertSupportedUser(user);
+  if (data.idUsuario !== undefined && !canManageAll(user)) {
+    throw errorWithStatus(403, 'No tiene permisos para asignar tareas a otros usuarios');
+  }
+
+  const idUsuario = data.idUsuario === undefined ? user.id : data.idUsuario;
+  if (data.idUsuario !== undefined) {
+    const assignedUser = await prisma.usuario.findUnique({
+      where: { id: idUsuario },
+      select: { id: true },
+    });
+    if (!assignedUser) throw errorWithStatus(404, 'Recurso no encontrado');
+  }
+  if (data.idContacto !== undefined) await getContact(user, data.idContacto);
+  if (data.idOperacion !== undefined) await getOperation(user, data.idOperacion);
+
+  const task = await prisma.tarea.create({
+    data: {
+      titulo: data.titulo,
+      ...(data.descripcion !== undefined ? { descripcion: data.descripcion } : {}),
+      fechaVencimiento: new Date(`${data.fechaVencimiento}T00:00:00.000Z`),
+      ...(data.idContacto !== undefined ? { idContacto: data.idContacto } : {}),
+      ...(data.idOperacion !== undefined ? { idOperacion: data.idOperacion } : {}),
+      idUsuario,
+    },
+    include: TAREA_INCLUDE,
+  });
+  return presentTask(task);
+}
+
+async function listarTareas({ user, query }) {
+  const where = {
+    ...ownedWhere(user),
+    ...(query.estado ? { estado: query.estado } : {}),
+    ...(query.idContacto ? { idContacto: query.idContacto } : {}),
+    ...(query.idOperacion ? { idOperacion: query.idOperacion } : {}),
+  };
+  if (canManageAll(user) && query.idUsuario !== undefined) {
+    where.idUsuario = query.idUsuario;
+  }
+  if (query.vencidas === 'true') {
+    const today = new Date().toISOString().slice(0, 10);
+    where.estado = 'PENDIENTE';
+    where.fechaVencimiento = { lt: new Date(`${today}T00:00:00.000Z`) };
+  }
+
+  const tasks = await prisma.tarea.findMany({
+    where,
+    include: TAREA_INCLUDE,
+    orderBy: { fechaVencimiento: 'asc' },
+  });
+  return tasks.map(presentTask);
+}
+
+async function obtenerTarea({ user, id }) {
+  return presentTask(await getTask(user, id));
+}
+
+async function actualizarTarea({ user, id, data }) {
+  const task = await getTask(user, id);
+  if (task.estado !== 'PENDIENTE') {
+    throw errorWithStatus(409, 'Solo se pueden modificar tareas pendientes');
+  }
+
+  const { fechaVencimiento, ...fields } = data;
+  const updatedTask = await prisma.tarea.update({
+    where: { id },
+    data: {
+      ...fields,
+      ...(fechaVencimiento
+        ? { fechaVencimiento: new Date(`${fechaVencimiento}T00:00:00.000Z`) }
+        : {}),
+    },
+    include: TAREA_INCLUDE,
+  });
+  return presentTask(updatedTask);
+}
+
+async function completarTarea({ user, id }) {
+  const task = await getTask(user, id);
+  if (task.estado !== 'PENDIENTE') {
+    throw errorWithStatus(409, 'Solo se pueden completar tareas pendientes');
+  }
+
+  const completedTask = await prisma.tarea.update({
+    where: { id },
+    data: { estado: 'COMPLETADA', fechaCompletada: new Date() },
+    include: TAREA_INCLUDE,
+  });
+  return presentTask(completedTask);
+}
+
+async function cancelarTarea({ user, id }) {
+  const task = await getTask(user, id);
+  if (task.estado === 'CANCELADA') {
+    throw errorWithStatus(409, 'La tarea ya está cancelada');
+  }
+
+  const cancelledTask = await prisma.tarea.update({
+    where: { id },
+    data: { estado: 'CANCELADA' },
+    include: TAREA_INCLUDE,
+  });
+  return presentTask(cancelledTask);
 }
 
 async function requireIdsExist(model, ids, message) {
@@ -575,5 +720,11 @@ module.exports = {
   listarContratos,
   obtenerMenu,
   obtenerCatalogos,
+  crearTarea,
+  listarTareas,
+  obtenerTarea,
+  actualizarTarea,
+  completarTarea,
+  cancelarTarea,
   errorWithStatus,
 };
