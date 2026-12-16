@@ -31,6 +31,8 @@ const mockPrisma = {
   },
   propiedad: {
     findFirst: jest.fn(),
+    findMany: jest.fn(),
+    findUnique: jest.fn(),
   },
   operacion: {
     findFirst: jest.fn(),
@@ -574,6 +576,29 @@ describe('API REST - integración HTTP', () => {
       .set(as(agent));
     expect(deniedResponse.status).toBe(404);
     expect(mockPrisma.visita.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  test('un agente solo lista sus propiedades y recibe 404 al pedir una propiedad ajena', async () => {
+    mockPrisma.propiedad.findMany.mockResolvedValue([
+      { id: 20, idUsuario: agent.id, direccion: 'Calle 123' },
+    ]);
+
+    const listResponse = await request(app).get('/propiedades').set(as(agent));
+
+    expect(listResponse.status).toBe(200);
+    expect(listResponse.body).toMatchObject([{ id: 20, idUsuario: agent.id }]);
+    expect(mockPrisma.propiedad.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ idUsuario: agent.id }),
+      })
+    );
+
+    mockPrisma.propiedad.findFirst.mockResolvedValue(null);
+    const detailResponse = await request(app).get('/propiedades/21').set(as(agent));
+
+    expect(detailResponse.status).toBe(404);
+    expect(detailResponse.body.message).toBe('Recurso no encontrado');
+    expect(mockPrisma.propiedad.findUnique).not.toHaveBeenCalled();
   });
 
   test('POST /contactos crea un contacto con el agente autenticado como dueño', async () => {

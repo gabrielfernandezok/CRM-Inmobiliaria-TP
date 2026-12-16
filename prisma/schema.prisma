@@ -36,6 +36,12 @@ enum EstadoConsulta {
   CERRADA
 }
 
+enum EstadoTarea {
+  PENDIENTE
+  COMPLETADA
+  CANCELADA
+}
+
 enum TipoOperacionBusqueda {
   COMPRA
   ALQUILER
@@ -147,6 +153,7 @@ model Contacto {
   visitas          Visita[]
   busquedas        Busqueda[]
   interacciones    Interaccion[]
+  tareas           Tarea[]
   ofertas          Oferta[]
   operaciones      Operacion[]        @relation("OperacionCliente")
   contratosGarante ContratoAlquiler[] @relation("ContratoAlquilerGarante")
@@ -231,6 +238,7 @@ model Usuario {
   consultas     Consulta[]
   visitas       Visita[]
   interacciones Interaccion[]
+  tareas        Tarea[]
   propiedades   Propiedad[]
   operaciones   Operacion[]
   perfiles      PerfilUsuario[]
@@ -377,6 +385,29 @@ model Interaccion {
   @@map("Interaccion")
 }
 
+model Tarea {
+  id               Int         @id @default(autoincrement())
+  idUsuario        Int
+  idContacto       Int?
+  idOperacion      Int?
+  titulo           String      @db.VarChar(150)
+  descripcion      String?     @db.Text
+  fechaVencimiento DateTime    @db.Date
+  estado           EstadoTarea @default(PENDIENTE)
+  fechaCompletada  DateTime?
+  fechaCreacion    DateTime    @default(now())
+
+  usuario   Usuario    @relation(fields: [idUsuario], references: [id], onDelete: Restrict)
+  contacto  Contacto?  @relation(fields: [idContacto], references: [id], onDelete: SetNull)
+  operacion Operacion? @relation(fields: [idOperacion], references: [id], onDelete: SetNull)
+
+  @@index([idUsuario, estado])
+  @@index([idContacto])
+  @@index([idOperacion])
+  @@index([fechaVencimiento])
+  @@map("Tarea")
+}
+
 model Propiedad {
   id              Int             @id @default(autoincrement())
   idUsuario       Int
@@ -488,6 +519,7 @@ model Operacion {
   motivoBaja    MotivoBaja?        @relation(fields: [idMotivoBaja], references: [id], onDelete: SetNull)
   cliente       Contacto?          @relation("OperacionCliente", fields: [idCliente], references: [id], onDelete: SetNull)
   interacciones Interaccion[]
+  tareas        Tarea[]
   ofertas       Oferta[]
   contratos     ContratoAlquiler[]
 
