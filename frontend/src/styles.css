@@ -727,6 +727,92 @@ select:focus-visible {
   font-size: 1.1rem;
 }
 
+.panel-details-grid {
+  align-items: start;
+}
+
+.panel-section {
+  grid-column: span 12;
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px #163a3210;
+}
+
+.panel-section h2 {
+  margin: 0;
+  color: #1a332b;
+  font-size: 1.1rem;
+}
+
+.panel-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.opportunity-list,
+.upcoming-contract-list {
+  display: grid;
+  gap: 0.85rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.opportunity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(3rem, 2fr) 2rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.opportunity-name {
+  overflow-wrap: anywhere;
+}
+
+.opportunity-bar-track {
+  height: 0.65rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--green-100);
+}
+
+.opportunity-bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green-700);
+}
+
+.opportunity-count {
+  text-align: right;
+}
+
+.upcoming-contract {
+  display: grid;
+  gap: 0.3rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.upcoming-contract:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.upcoming-contract span {
+  color: var(--text-muted);
+}
+
+.upcoming-contract strong {
+  overflow-wrap: anywhere;
+}
+
 .auth-page {
   display: grid;
   min-height: 100vh;
@@ -1005,6 +1091,10 @@ select:focus-visible {
   }
 
   .summary-card {
+    grid-column: span 6;
+  }
+
+  .panel-section {
     grid-column: span 6;
   }
 }
