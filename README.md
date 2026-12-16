@@ -136,6 +136,16 @@ Todos los endpoints `POST`, `PUT` y `PATCH` validan el body con esquemas Zod med
 | 26 | GET | `/catalogos` | Devuelve etapas, canales, características, roles y motivos de baja. |
 | 27 | GET | `/usuarios` | Lista usuarios; requiere perfil Administrador. |
 | 28 | PUT | `/perfiles/:id/programas` | Define programas y permisos de un perfil; requiere Administrador. |
+| 29 | POST | `/tareas` | Crea una tarea para el usuario autenticado; Administrador y Corredor/Gerente pueden asignar otro responsable. |
+| 30 | GET | `/tareas` | Lista tareas y admite filtros por estado, vencimiento, contacto y operación; el Agente ve las propias, Administrador y Corredor/Gerente pueden ver todas y filtrar por responsable. |
+| 31 | GET | `/tareas/:id` | Obtiene una tarea; el Agente solo puede consultar las propias, Administrador y Corredor/Gerente pueden consultar todas. |
+| 32 | PATCH | `/tareas/:id` | Modifica título, descripción y vencimiento de una tarea pendiente; disponible para su responsable, Administrador y Corredor/Gerente. |
+| 33 | PATCH | `/tareas/:id/completar` | Marca una tarea pendiente como completada; disponible para su responsable, Administrador y Corredor/Gerente. |
+| 34 | DELETE | `/tareas/:id` | Cancela una tarea sin borrar el registro; disponible para su responsable, Administrador y Corredor/Gerente. |
+
+### Tareas de seguimiento
+
+Una tarea de seguimiento representa una acción asignada a un responsable y puede vincularse a un contacto o una operación. Sus estados son `PENDIENTE`, `COMPLETADA` y `CANCELADA`. Cancelar es una baja lógica: el registro se conserva y cambia su estado. Los Agentes solo acceden a sus propias tareas; Administrador y Corredor/Gerente pueden acceder a todas.
 
 ### Rutas administrativas adicionales
 
