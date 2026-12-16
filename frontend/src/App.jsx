@@ -4,7 +4,6 @@ import AppLayout from './components/AppLayout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterPage from './pages/RegisterPage.jsx';
 import HomePage from './pages/HomePage.jsx';
-import ComingSoonPage from './pages/ComingSoonPage.jsx';
 import ContactsPage from './pages/ContactsPage.jsx';
 import CreateContactPage from './pages/CreateContactPage.jsx';
 import ContactDetailPage from './pages/ContactDetailPage.jsx';
@@ -37,7 +36,6 @@ export default function App() {
           <Route path="contratos" element={<RentalContractsPage />} />
           <Route path="administracion" element={<AdministrationPage />} />
           <Route path="tareas" element={<TasksPage />} />
-          <Route path="*" element={<ComingSoonPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
