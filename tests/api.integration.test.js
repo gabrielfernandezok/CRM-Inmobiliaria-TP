@@ -2,6 +2,7 @@ const mockPrisma = {
   usuario: {
     findFirst: jest.fn(),
     findUnique: jest.fn(),
+    findMany: jest.fn(),
     update: jest.fn(),
     create: jest.fn(),
   },
@@ -146,6 +147,7 @@ describe('API REST - integración HTTP', () => {
     mockPrisma.usuario.findUnique.mockImplementation(({ where }) => {
       return [agent, otherAgent, admin, manager].find((user) => user.id === where.id) || null;
     });
+    mockPrisma.usuario.findMany.mockResolvedValue([]);
     mockPrisma.usuario.findFirst.mockResolvedValue(null);
     mockPrisma.personaFisica.findUnique.mockResolvedValue(null);
     mockPrisma.contacto.findMany.mockResolvedValue([]);
@@ -421,6 +423,17 @@ describe('API REST - integración HTTP', () => {
       .get('/perfiles/2/programas')
       .set(as(agent));
     expect(forbiddenResponse.status).toBe(403);
+  });
+
+  test('GET /usuarios permite consultar al administrador y al Corredor/Gerente, pero no al agente', async () => {
+    const adminResponse = await request(app).get('/usuarios').set(as(admin));
+    const managerResponse = await request(app).get('/usuarios').set(as(manager));
+    const agentResponse = await request(app).get('/usuarios').set(as(agent));
+
+    expect(adminResponse.status).toBe(200);
+    expect(managerResponse.status).toBe(200);
+    expect(agentResponse.status).toBe(403);
+    expect(mockPrisma.usuario.findMany).toHaveBeenCalledTimes(2);
   });
 
   test('POST /contactos devuelve 400 si faltan datos obligatorios', async () => {

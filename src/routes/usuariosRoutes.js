@@ -16,7 +16,7 @@ const perfilesAdministrativos = ['Administrador', 'Corredor/Gerente'];
 
 router.get('/perfiles', requireAuth, requireProfiles(...perfilesAdministrativos), obtenerPerfiles);
 router.get('/perfiles/:id/programas', requireAuth, requireProfiles('Administrador'), obtenerProgramas);
-router.get('/usuarios', requireAuth, requireProfiles('Administrador'), listar);
+router.get('/usuarios', requireAuth, requireProfiles(...perfilesAdministrativos), listar);
 router.put(
   '/usuarios/:id/perfiles',
   requireAuth,

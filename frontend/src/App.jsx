@@ -15,6 +15,7 @@ import PropertyDetailPage from './pages/PropertyDetailPage.jsx';
 import OperationsPage from './pages/OperationsPage.jsx';
 import RentalContractsPage from './pages/RentalContractsPage.jsx';
 import AdministrationPage from './pages/AdministrationPage.jsx';
+import TasksPage from './pages/TasksPage.jsx';
 
 export default function App() {
   return (
@@ -35,6 +36,7 @@ export default function App() {
           <Route path="operaciones" element={<OperationsPage />} />
           <Route path="contratos" element={<RentalContractsPage />} />
           <Route path="administracion" element={<AdministrationPage />} />
+          <Route path="tareas" element={<TasksPage />} />
           <Route path="*" element={<ComingSoonPage />} />
         </Route>
       </Route>

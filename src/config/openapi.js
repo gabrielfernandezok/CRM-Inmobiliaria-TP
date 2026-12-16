@@ -315,7 +315,7 @@ const openapi = {
       }),
     },
     '/usuarios': {
-      get: operation('Usuarios y permisos', 'Listar usuarios'),
+      get: operation('Usuarios y permisos', 'Listar usuarios para Administrador y Corredor/Gerente'),
     },
     '/usuarios/{id}/perfiles': {
       put: operation('Usuarios y permisos', 'Actualizar perfiles de un usuario', {

@@ -44,6 +44,16 @@ function contactProgramPermissions(menus) {
   return null;
 }
 
+function taskProgramPermissions(menus) {
+  for (const menu of menus) {
+    for (const program of menu.programas || []) {
+      const route = `/${(program.ruta || '').replace(/^\/+|\/+$/g, '')}`;
+      if (route === '/tareas') return program;
+    }
+  }
+  return null;
+}
+
 function contactFormValues(contact) {
   return {
     cuitCuil: contact.cuitCuil || '',
@@ -127,6 +137,7 @@ export default function ContactDetailPage() {
   const [interactions, setInteractions] = useState([]);
   const [catalogs, setCatalogs] = useState({ roles: [], caracteristicas: [] });
   const [permissions, setPermissions] = useState(null);
+  const [taskPermissions, setTaskPermissions] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [historyError, setHistoryError] = useState(null);
@@ -190,10 +201,13 @@ export default function ContactDetailPage() {
       const [menuResult, catalogResult] = await Promise.allSettled([getMenu(), getCatalogs()]);
       if (!active) return;
       if (menuResult.status === 'fulfilled') {
-        setPermissions(contactProgramPermissions(Array.isArray(menuResult.value) ? menuResult.value : []));
+        const menus = Array.isArray(menuResult.value) ? menuResult.value : [];
+        setPermissions(contactProgramPermissions(menus));
+        setTaskPermissions(taskProgramPermissions(menus));
         setMenuError(null);
       } else {
         setPermissions(null);
+        setTaskPermissions(null);
         setMenuError(menuResult.reason);
       }
       if (catalogResult.status === 'fulfilled') {
@@ -352,7 +366,18 @@ export default function ContactDetailPage() {
             {contact.activo ? 'Activo' : 'Inactivo'}
           </p>
         </div>
-        <Link className="button button-secondary" to="/contactos">Volver a contactos</Link>
+        <div className="contact-actions">
+          {taskPermissions?.puedeCrear === true && (
+            <Link
+              className="button button-primary"
+              to="/tareas"
+              state={{ taskPrefill: { idContacto: contact.id, nombreContacto: contactName } }}
+            >
+              Crear tarea
+            </Link>
+          )}
+          <Link className="button button-secondary" to="/contactos">Volver a contactos</Link>
+        </div>
       </div>
 
       <ApiErrorMessage error={error} />

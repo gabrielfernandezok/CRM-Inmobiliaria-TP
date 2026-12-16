@@ -71,6 +71,62 @@ function loadAdminData() {
   };
 }
 
+async function seedTaskProgram(tx, profileByName) {
+  const menu = await tx.menu.findFirst({
+    where: { nombre: 'CRM' },
+    select: { id: true },
+  });
+  if (!menu) {
+    throw new Error('No se encontró el menú CRM para cargar el programa Mis tareas.');
+  }
+
+  const programData = {
+    idMenu: menu.id,
+    nombre: 'Mis tareas',
+    ruta: '/tareas',
+    orden: 3,
+  };
+  const existingProgram = await tx.programa.findFirst({
+    where: { idMenu: menu.id, ruta: programData.ruta },
+    select: { id: true },
+  });
+  const programa = existingProgram
+    ? await tx.programa.upsert({
+        where: { id: existingProgram.id },
+        create: programData,
+        update: {
+          nombre: programData.nombre,
+          ruta: programData.ruta,
+          orden: programData.orden,
+        },
+      })
+    : await tx.programa.create({ data: programData });
+
+  const permissions = {
+    puedeVer: true,
+    puedeCrear: true,
+    puedeEditar: true,
+    puedeEliminar: true,
+  };
+  for (const profileName of ['Administrador', 'Corredor/Gerente', 'Agente']) {
+    const perfil = profileByName.get(profileName);
+    await tx.perfilPrograma.upsert({
+      where: {
+        idPerfil_idPrograma: {
+          idPerfil: perfil.id,
+          idPrograma: programa.id,
+        },
+      },
+      create: {
+        idPerfil: perfil.id,
+        idPrograma: programa.id,
+        ...permissions,
+      },
+      update: permissions,
+    });
+  }
+}
+
 async function seed() {
   const adminData = loadAdminData();
 
@@ -96,6 +152,7 @@ async function seed() {
     }
 
     await seedCatalogs(tx, perfilByName);
+    await seedTaskProgram(tx, perfilByName);
 
     const [userByName, userByMail, personByDni] = await Promise.all([
       tx.usuario.findUnique({
