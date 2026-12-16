@@ -168,3 +168,14 @@ Una tarea de seguimiento representa una acción asignada a un responsable y pued
 - `PUT /usuarios/:id/perfiles` — modifica los perfiles de un usuario; sujeto a las reglas de asignación de perfiles.
 
 Los endpoints de recursos aplican controles de perfil y acceso a los registros según el usuario autenticado.
+
+## Mejoras futuras
+
+- **Permisos por endpoint:** usar los permisos de `PerfilPrograma` para autorizar cada endpoint del backend y aplicar las mismas reglas en toda la API.
+- **Registro por invitación:** permitir que el administrador cree usuarios mediante invitaciones para evitar altas públicas no controladas.
+- **Reasignación de contactos:** permitir transferir contactos entre agentes para distribuir mejor la carga de trabajo.
+- **Avisos de contratos por vencer:** enviar recordatorios por correo o mensaje para anticipar vencimientos.
+- **Paginación y exportación de reportes:** facilitar la consulta de grandes listados y el análisis de los datos fuera del sistema.
+- **Renovación y almacenamiento seguro de sesión:** reducir la exposición de credenciales de sesión y permitir renovarlas sin volver a iniciar sesión.
+- **Auditoría de cambios:** conservar quién realizó cada modificación y cuándo para mejorar la trazabilidad.
+- **Despliegue con URL pública:** permitir el acceso al sistema fuera del entorno local.
